@@ -11,7 +11,7 @@ import { AddressPicker } from '@/features/addresses/AddressPicker';
 
 const money = (value: string | number) => `${Number(value || 0).toLocaleString('vi-VN')}đ`;
 const moneyInput = (value: string) => value ? Number(value).toLocaleString('vi-VN') : '';
-const units = ['kg', 'gram', 'bó', 'quả', 'hộp', 'gói', 'chai', 'con'];
+const units = ['kg', 'gram', 'lít', 'bó', 'quả', 'hộp', 'gói', 'chai', 'con'];
 function Action({ label, onPress, danger = false, disabled = false }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean }) {
   return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} style={[s.action, disabled && { opacity: 0.5 }]}><Text style={[s.actionText, danger && s.danger]}>{label}</Text></Pressable>;
 }
@@ -26,7 +26,7 @@ function ReviewDetail({ label, value, last = false }: { label: string; value: st
 }
 export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
   const router = useRouter();
-  const { editId, editLoading, editError, reloadEdit, form, patch, reset, addressLoading, addressError, reloadAddress, selectDeliveryAddress, publishRequest, publishing, requestLocked, publishedRequest } = useCreateRequest();
+  const { editId, editLoading, editError, reloadEdit, form, patch, reset, loadGoodsSuggestion, goodsSuggestion, suggestingGoods, addressLoading, addressError, reloadAddress, selectDeliveryAddress, publishRequest, publishing, requestLocked, publishedRequest } = useCreateRequest();
   const route = (page: string) => (editId ? `/edit/${editId}/${page}` : `/create/${page}`) as Href;
   const [item, setItem] = useState<RequestItem | null>(null);
   const [customUnit, setCustomUnit] = useState(false);
@@ -34,6 +34,9 @@ export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
   const [error, setError] = useState('');
   const [modalError, setModalError] = useState('');
   const nextId = useRef(0);
+  useFocusEffect(useCallback(() => {
+    if (step === 2) loadGoodsSuggestion();
+  }, [step, loadGoodsSuggestion]));
   useFocusEffect(useCallback(() => {
     if (step === 1 && publishedRequest) reset();
   }, [step, publishedRequest, reset]));
@@ -117,6 +120,8 @@ export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
         {form.originalDeliverBy && <Text style={s.small}>Ngày nhận hiện tại: {new Date(form.originalDeliverBy).toLocaleDateString('vi-VN')}. Chọn bên dưới nếu muốn đổi ngày.</Text>}<Text style={s.label}>Ngày nhận</Text><View style={s.row}><Choice label="Hôm nay" selected={!form.originalDeliverBy && form.day === 'today'} onPress={() => patch({ day: 'today', originalDeliverBy: null })} /><Choice label="Ngày mai" selected={!form.originalDeliverBy && form.day === 'tomorrow'} onPress={() => patch({ day: 'tomorrow', originalDeliverBy: null })} /></View>
         <View style={s.row}><View style={s.flex}><Field label="Giao trước (HH:mm)" value={form.time} onChangeText={time => patch({ time })} placeholder="18:00" maxLength={5} keyboardType="numbers-and-punctuation" /></View><Image source={require('../../../assets/images/request-clock.png')} style={s.clock} /></View>
         <Field label="Tiền mua hàng đã thỏa thuận (đ)" value={moneyInput(form.budget)} onChangeText={v => patch({ budget: v.replace(/\D/g, '').slice(0, 10) })} placeholder="Ví dụ: 150.000" keyboardType="number-pad" />
+        {suggestingGoods && <Text accessibilityLiveRegion="polite" style={s.small}>Đang tìm giá tham khảo…</Text>}
+        {!!goodsSuggestion && form.budget === goodsSuggestion && <Text style={s.small}>Giá tham khảo từ siêu thị. Bạn có thể sửa trước khi đăng.</Text>}
         <Text style={s.small}>Số tiền cho cả giỏ, chưa gồm phí đi chợ. Người nhận giữ phần tiết kiệm và chịu phần vượt khi mua đủ, đúng yêu cầu.</Text>
         <Field label="Phí đi chợ bạn đề nghị (đ)" value={moneyInput(form.fee)} onChangeText={v => patch({ fee: v.replace(/\D/g, '').slice(0, 10) })} keyboardType="number-pad" />
         <View style={s.soft}><View style={s.sectionRow}><Text style={s.body}>Tổng tiền sẽ chốt</Text><Text style={s.totalText}>{form.budget ? money(Number(form.budget) + Number(form.fee)) : 'Chưa xác định'}</Text></View><Text style={s.small}>Gồm tiền mua hàng và phí đi chợ. Thiếu hoặc thay vật phẩm cần bạn đồng ý và điều chỉnh tiền.</Text></View>

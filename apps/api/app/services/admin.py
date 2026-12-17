@@ -18,6 +18,7 @@ async def authorized_rpc(repository: SupabaseRepository, function: str, payload:
             'week_not_found': (404, 'Gói nguyên liệu không còn tồn tại. Vui lòng tải lại.'),
             'week_has_orders': (409, 'Không thể xóa gói đã có đơn đăng ký, kể cả đơn đã hủy hoặc hoàn tất.'),
             'order_not_found': (404, 'Không tìm thấy đơn hàng.'),
+            'invalid_confirmation': (422, 'Xác nhận đơn hàng chưa hợp lệ.'),
             'invalid_transition': (409, 'Đơn đã thay đổi hoặc chưa đủ điều kiện. Vui lòng tải lại.'),
             'cannot_reaccept': (409, 'Bạn đã hủy nhận và không thể nhận lại đơn này.'),
             'registration_closed': (409, 'Đã hết hạn đăng ký tuần này.'),
@@ -45,6 +46,12 @@ class AdminService:
         result = await authorized_rpc(self.repository, 'admin_get_order', {
             'target_order_id': str(order_id), 'order_type': order_type,
         }, token)
+        photos = result.get('photos', [])
+        for bucket in {p['bucket'] for p in photos}:
+            urls = await self.repository.sign_admin_photos(bucket, [p['storage_path'] for p in photos if p['bucket'] == bucket])
+            for photo in photos:
+                if photo['bucket'] == bucket:
+                    photo['url'] = urls.get(photo['storage_path'])
         return AdminOrderDetail(**result)
 
     async def publish_week(self, body: PublishWeekBody, token: str) -> dict:

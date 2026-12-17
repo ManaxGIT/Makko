@@ -256,3 +256,68 @@ def test_delete_week_rejects_invalid_id_before_rpc(api):
     client, repo, _ = api
     assert client.post('/api/v1/admin/weekly-weeks/not-a-uuid/delete', json={}).status_code == 422
     assert not any(c[0] == 'admin_delete_weekly_food_week' for c in repo.calls)
+
+import httpx
+import pytest
+from app.repositories.supabase import SupabaseRepository
+
+@pytest.mark.parametrize('kind', ['weekly','errand'])
+@pytest.mark.parametrize('action', ['cancel','delete'])
+def test_action_uses_verified_token_and_expected_status(api, kind, action):
+    client, repo, _ = api
+    body = {'expectedStatus':'accepted','confirmationId':ORDER}
+    assert client.post(f'/api/v1/admin/orders/{kind}/{ORDER}/{action}',json=body).status_code == 200
+    assert repo.calls[-1] == ('admin_manage_order', {'target_order_id':ORDER,'order_type':kind,'action_name':action,'expected_status':'accepted','confirmation_id':ORDER},'verified-token')
+
+@pytest.mark.parametrize('action',['cancel','delete'])
+def test_nonmember_cannot_manage(api,action):
+    client, repo, _ = api
+    repo.member=False
+    assert client.post(f'/api/v1/admin/orders/errand/{ORDER}/{action}',json={'expectedStatus':'accepted','confirmationId':ORDER}).status_code == 403
+    assert not any(c[0]=='admin_manage_order' for c in repo.calls)
+
+@pytest.mark.parametrize('error,code',[('invalid_confirmation',422),('invalid_transition',409),('order_not_found',404),('admin_required',403)])
+def test_action_errors(api,error,code):
+    client,repo,_=api
+    repo.error=error
+    assert client.post(f'/api/v1/admin/orders/weekly/{ORDER}/delete',json={'expectedStatus':'completed','confirmationId':ORDER}).status_code==code
+
+@pytest.mark.asyncio
+async def test_storage_signs_only_authorized_paths_without_exposing_keys():
+    def handler(request):
+        assert request.headers['apikey']=='server-secret'
+        assert request.url.path=='/storage/v1/object/sign/purchase-evidence'
+        return httpx.Response(200,json=[{'path':'owner/order/goods.jpg','signedURL':'/object/sign/purchase-evidence/owner/order/goods.jpg?token=short-lived'}, {'path':'not-requested','signedURL':'https://untrusted.example'}])
+    async with httpx.AsyncClient(base_url='https://project.supabase.co',transport=httpx.MockTransport(handler)) as client:
+        repo=SupabaseRepository(client,'server-secret','public-key')
+        urls=await repo.sign_admin_photos('purchase-evidence',['owner/order/goods.jpg'])
+        assert list(urls)==['owner/order/goods.jpg']
+        assert urls['owner/order/goods.jpg'].startswith('https://project.supabase.co/storage/v1/object/sign/')
+        assert await repo.sign_admin_photos('profile-avatars',['private'])=={}
+
+@pytest.mark.asyncio
+async def test_storage_failure_keeps_order_readable():
+    async with httpx.AsyncClient(base_url='https://project.supabase.co',transport=httpx.MockTransport(lambda _:httpx.Response(500))) as client:
+        assert await SupabaseRepository(client,'secret','public').sign_admin_photos('purchase-evidence',['photo'])=={}
+
+@pytest.mark.asyncio
+async def test_detail_signs_authorized_images_but_does_not_return_storage_metadata():
+    from unittest.mock import AsyncMock
+    from app.services.admin import AdminService
+    repo=Repository()
+    repo.rpc_as_user=AsyncMock(return_value={
+        'id':ORDER,'type':'errand','title':'Order','status':'accepted','customer_id':USER,
+        'customer_name':'Customer','shopper_id':None,'shopper_name':None,'price':100,
+        'fee':25,'delivery_deadline':None,'created_at':'2026-11-05T00:00:00Z',
+        'completed_at':None,'handover_at':None,'wage_paid_at':None,
+        'recipient_name':'Customer','recipient_phone':'0900000000','delivery_address':'Address',
+        'items':[],'history':[], 'photos':[
+            {'id':ORDER,'kind':'goods','bucket':'purchase-evidence','storage_path':'private/path','created_at':'2026-11-05T00:00:00Z'},
+        ],
+    })
+    repo.sign_admin_photos=AsyncMock(return_value={'private/path':'https://project.supabase.co/storage/v1/object/sign/photo?token=short'})
+    detail=await AdminService(repo).detail(UUID(ORDER),'errand','verified-token')
+    repo.sign_admin_photos.assert_awaited_once_with('purchase-evidence',['private/path'])
+    photo=detail.photos[0].model_dump(by_alias=True)
+    assert photo['url'].startswith('https://project.supabase.co/')
+    assert 'storagePath' not in photo and 'bucket' not in photo

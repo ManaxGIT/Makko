@@ -65,7 +65,21 @@ class MenuIngredient(ApiModel):
     quantity: str = Field(min_length=1, max_length=60)
 
 
+class AdminPhoto(ApiModel):
+    id: UUID
+    kind: Literal['reference', 'goods', 'receipt', 'delivery']
+    url: str | None = None
+    created_at: datetime
+
+
+class AdminOrderAction(ApiModel):
+    model_config = ConfigDict(extra='forbid')
+    expected_status: str = Field(min_length=1, max_length=30)
+    confirmation_id: UUID
+
+
 class AdminOrderDetail(AdminOrder):
+    photos: list[AdminPhoto] = Field(default_factory=list)
     items: list[AdminItem]
     history: list[AdminHistory]
     ingredients: list[MenuIngredient] | None = Field(default=None, validation_alias=AliasChoices('ingredients', 'menu'))

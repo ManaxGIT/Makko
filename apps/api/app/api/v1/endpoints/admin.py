@@ -7,7 +7,7 @@ from app.dependencies.admin import get_current_admin
 from app.dependencies.repositories import get_repository
 from app.models.user import CurrentUser
 from app.repositories.supabase import SupabaseRepository
-from app.schemas.admin import AdminOrderDetail, AdminOrderList, AdminSession, OrderType, PublishWeekBody
+from app.schemas.admin import AdminOrderAction, AdminOrderDetail, AdminOrderList, AdminSession, OrderType, PublishWeekBody
 from app.schemas.weekly_food import AdminWeeklyFoodWeekList
 from app.services.admin import AdminService, authorized_rpc
 
@@ -70,5 +70,14 @@ async def list_weeks(
 async def delete_week(week_id: UUID, user: Admin, repository: Repository) -> dict:
     result = await authorized_rpc(repository, 'admin_delete_weekly_food_week', {
         'target_week_id': str(week_id),
+    }, user.access_token)
+    return {'id': result}
+
+
+@router.post('/orders/{order_type}/{order_id}/{action}')
+async def manage_order(order_type: OrderType, order_id: UUID, action: Literal['cancel', 'delete'], body: AdminOrderAction, user: Admin, repository: Repository) -> dict:
+    result = await authorized_rpc(repository, 'admin_manage_order', {
+        'target_order_id': str(order_id), 'order_type': order_type, 'action_name': action,
+        'expected_status': body.expected_status, 'confirmation_id': str(body.confirmation_id),
     }, user.access_token)
     return {'id': result}

@@ -63,6 +63,12 @@ tables or read-only RPCs directly.
   in completed orders can submit. The server chooses the recipient. An identical
   retry returns the saved review; changing a saved review returns 409. The
   `submit_order_review` RPC saves the review and updates reputation atomically.
+- `POST /api/v1/products/search` — authenticated product search over the imported
+  catalog. Uses local BGE-M3 embeddings plus PostgreSQL trigram ranking and
+  returns up to `limitPerSource` matches per supermarket, with each source's
+  original listed price and unit context. Optional paired `quantity` and `unit`
+  fields request a per-result estimate when the source explicitly supports that
+  price basis and unit conversion.
 
 All endpoints except health and OpenAPI documentation require
 `Authorization: Bearer <access-token>`.
@@ -87,6 +93,48 @@ to Wi-Fi; on macOS, find the current address with `ipconfig getifaddr en0`.
 OpenAPI documentation remains available on the computer at
 `http://localhost:8000/docs` and from the phone at
 `http://<computer-lan-ip>:8000/docs`.
+
+## Product search catalog
+
+The product catalog is separate from `request_items` and never updates an
+order's agreed amount. Apply the `product_catalog_vector_search` migration,
+then install the optional local embedding runtime from this directory:
+
+```sh
+python -m pip install -e '.[vector-search]'
+```
+
+First prepare a lean catalog file from the normalized snapshot. This stage is
+offline and does not contact Supabase:
+
+```sh
+python scripts/prepare_product_catalog.py
+```
+
+It validates required catalog fields, preserves every source SKU and listed
+price, removes crawler-only columns, and writes the text that will be embedded
+alongside the records plus a hash/count manifest. Then configure
+`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and
+`PRODUCT_EMBEDDING_MODEL=BAAI/bge-m3` and import the prepared file:
+
+```sh
+python scripts/import_product_catalog.py
+```
+
+The importer creates embeddings locally and upserts records by their
+source-scoped `record_key`. First use downloads BGE-M3 weights into the local
+Hugging Face cache; later searches run the model locally. Reduce importer memory
+use with `--batch-size 8` if needed.
+
+Search results preserve each supermarket's original listed price, source,
+price basis, unit, price scope and collection time. Similar names are candidates,
+not proof that two listings refer to the same sellable product. The endpoint does
+not choose one price across stores. When `quantity` and `unit` are supplied, it
+calculates a result only for an exact selling-unit match or an explicitly listed
+per-kilogram/per-liter basis. Unsupported or ambiguous combinations return a null
+`estimatedTotalVnd` and explain the reason in `priceCalculationStatus`. The
+snapshot is dated 2026-11-04 and must be refreshed separately before it can
+represent newer listings.
 
 Run tests with `pytest`.
 

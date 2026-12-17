@@ -5,6 +5,24 @@ import type { OrderAddressSnapshot } from '@/features/addresses/addressForm';
 import type { RecipeSnapshot } from '@/features/meals/api';
 import type { RequestForm } from './CreateRequestProvider';
 
+export async function suggestGoodsAmount(items: RequestForm['items'], userId: string): Promise<string> {
+  let total = 0;
+  for (const item of items) {
+    const response = await apiPost<{ results: { estimatedTotalVnd: number | null }[] }>(
+      '/api/v1/products/search',
+      { query: item.name, quantity: item.quantity.replace(',', '.'), unit: item.unit },
+      userId,
+    );
+    const estimate = response.results.find(row =>
+      row.estimatedTotalVnd !== null && Number.isFinite(row.estimatedTotalVnd) && row.estimatedTotalVnd > 0,
+    )?.estimatedTotalVnd;
+    if (estimate == null) return '';
+    total += estimate;
+  }
+  const rounded = Math.round(total);
+  return rounded > 0 && rounded <= 9999999999 ? String(rounded) : '';
+}
+
 export type CreateRequestBody = {
   recipe?: RecipeSnapshot;
   submissionKey: string;

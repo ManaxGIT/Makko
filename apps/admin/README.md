@@ -108,3 +108,22 @@ npm run preview
 
 `dist/` is the static deployment artifact. `VITE_*` configuration is embedded
 at build time; the API is hosted separately. No public hosting is configured.
+
+### Order images and admin cancellation/deletion
+
+Order details group private images into reference, purchased goods, receipt and
+handover photos. FastAPI signs authorized paths for five minutes after verifying
+admin membership. If an image expires or cannot load, use “Tải lại ảnh”.
+
+“Hủy đơn” is available for unfinished orders, including assigned orders. It keeps
+assignments, messages, photos and status history. Customer/shopper confirmation
+rules are unchanged. “Xóa vĩnh viễn” is a separate action for any order status and
+requires entering the displayed order code. It removes order database rows and
+related messages/reviews, and recomputes affected rating totals. Private Storage
+files are retained; deleting an order does not purge the physical image files.
+Both actions check the expected status atomically and reject stale details.
+
+Apply migration `20261105094229_admin_order_details_and_actions.sql` before using
+these features. The rollback-only SQL integration check is
+`apps/api/tests/integration/sql/admin_order_actions.sql`; it creates synthetic
+fixtures and rolls back every mutation. Never test deletion on a real order.

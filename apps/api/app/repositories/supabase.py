@@ -70,3 +70,31 @@ class SupabaseRepository:
             detail = response.json().get("message") if response.headers.get("content-type", "").startswith("application/json") else None
             raise SupabaseError(detail or f"Supabase transaction failed ({response.status_code})")
         return response.json()
+
+    async def rpc_as_service(self, function: str, *, payload: dict[str, Any]) -> Any:
+        response = await self._client.post(
+            f"/rest/v1/rpc/{function}", json=payload, headers=self._headers
+        )
+        if response.is_error:
+            raise SupabaseError(f"Supabase query failed ({response.status_code})")
+        return response.json()
+
+    async def sign_admin_photos(self, bucket: str, paths: list[str]) -> dict[str, str]:
+        # Paths only come from the membership-checked admin_get_order RPC.
+        if bucket not in {'purchase-evidence', 'weekly-food-delivery'}:
+            return {}
+        try:
+            response = await self._client.post(
+                f'/storage/v1/object/sign/{bucket}',
+                json={'paths': paths, 'expiresIn': 300}, headers=self._headers,
+            )
+            if response.is_error:
+                return {}
+            result = {}
+            for row in response.json():
+                signed = row.get('signedURL')
+                if row.get('path') in paths and isinstance(signed, str) and signed.startswith('/object/sign/'):
+                    result[row['path']] = str(self._client.base_url).rstrip('/') + '/storage/v1' + signed
+            return result
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            return {}

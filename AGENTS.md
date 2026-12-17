@@ -132,6 +132,14 @@ and the corresponding Supabase provider/configuration have been verified.
   delivery confirmations. Weekly-package advance/handover and wage confirmation
   are admin operations serialized in database RPCs.
 
+- User decision (2026-11-05): admin order detail shows private order images by
+  category. Admins may cancel unfinished orders even after assignment, retaining
+  history, assignments and evidence. A separate explicit confirmation permits
+  permanent deletion of an order in any status, including related messages and
+  reviews; recompute affected rating aggregates. Customer cancellation rules and
+  delivery confirmation ownership remain unchanged. Permanent order deletion
+  removes database metadata; private Storage files are retained.
+
 ## Weekly ingredient packages
 
 - User decision (2026-10-31): both admin and mobile use a flat list of ingredients

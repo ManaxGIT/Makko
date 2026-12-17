@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     supabase_secret_key: str
     gemini_api_key: SecretStr | None = None
     gemini_model: str = Field(default='gemini-3.1-flash-lite', pattern=r'^[a-zA-Z0-9._-]+$')
+    product_embedding_model: str = Field(default='BAAI/bge-m3', min_length=1, max_length=200)
     api_cors_origins: list[str] = Field(default_factory=list)
 
 

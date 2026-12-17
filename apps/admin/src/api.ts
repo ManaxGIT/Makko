@@ -38,7 +38,9 @@ export type Order = {
     deliveryAddress: string;
 };
 export type MenuIngredient = { name: string; quantity: string };
+export type AdminPhoto = { id: string; kind: "reference" | "goods" | "receipt" | "delivery"; url: string | null; createdAt: string };
 export type Detail = Order & {
+    photos: AdminPhoto[];
     items: {
         name: string;
         quantity: number;

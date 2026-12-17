@@ -1,10 +1,10 @@
-import { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DeliveryAddress, fromSavedAddress } from '@/features/addresses/addressForm';
 import type { SavedAddress } from '@/features/addresses/api';
 import { addressEntry } from '@/features/addresses/listCache';
 import { useAddresses } from '@/features/addresses/useAddresses';
 import { ApiError } from '@/lib/api';
-import { buildRequestBody, createAndPublishRequest, CreateRequestBody, EditRequestBody, getEditableRequest, updateRequest } from './api';
+import { buildRequestBody, createAndPublishRequest, CreateRequestBody, EditRequestBody, getEditableRequest, suggestGoodsAmount, updateRequest } from './api';
 import type { MealSuggestion, RecipeSnapshot } from '@/features/meals/api';
 import type { OrderActionResult } from '@/features/orders/api';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -22,6 +22,9 @@ type FormContext = {
   editError: string;
   reloadEdit: () => void;
   patch: (value: Partial<RequestForm>) => void;
+  loadGoodsSuggestion: () => void;
+  goodsSuggestion: string;
+  suggestingGoods: boolean;
   reset: () => void;
   startFromMeal: (meal: MealSuggestion) => void;
   addressLoading: boolean;
@@ -49,6 +52,11 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
   const editVersion = useRef('');
   const originalItemIds = useRef(new Set<string>());
   const [form, setForm] = useState(initialForm);
+  const budgetEdited = useRef(false);
+  const suggestionVersion = useRef(0);
+  const attemptedItems = useRef<RequestItem[] | undefined>(undefined);
+  const [goodsSuggestion, setGoodsSuggestion] = useState('');
+  const [suggestingGoods, setSuggestingGoods] = useState(false);
   const addresses = useAddresses();
   const preferred = addresses.data?.find(a => a.isDefault) ?? addresses.data?.[0] ?? null;
   const addressLoading = addresses.data === undefined && addresses.fetching;
@@ -65,6 +73,29 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
+
+  const loadGoodsSuggestion = useCallback(() => {
+    if (!userId || editId || form.budget || !form.items.length || budgetEdited.current
+      || attemptedItems.current === form.items || pendingSubmission.current) return;
+    const version = ++suggestionVersion.current;
+    attemptedItems.current = form.items;
+    setSuggestingGoods(true);
+    void suggestGoodsAmount(form.items, userId).catch(() => '').then(amount => {
+      if (!alive.current || version !== suggestionVersion.current) return;
+      setSuggestingGoods(false);
+      if (!amount || budgetEdited.current || pendingSubmission.current) return;
+      setGoodsSuggestion(amount);
+      setForm(current => current.items === form.items && !current.budget
+        ? { ...current, budget: amount } : current);
+    });
+  }, [editId, form.budget, form.items, userId]);
+
+  function invalidateGoodsSuggestion() {
+    suggestionVersion.current++;
+    attemptedItems.current = undefined;
+    setSuggestingGoods(false);
+    setGoodsSuggestion('');
+  }
 
   useEffect(() => { if (userId) void addresses.refresh(); }, [userId, addresses.refresh]);
   useEffect(() => {
@@ -157,10 +188,22 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
   };
   return <Context.Provider value={{
     form: currentForm, editId, editLoading, editError, reloadEdit: () => setEditAttempt(n => n + 1),
-    patch: value => { if (!pendingSubmission.current) setForm(current => ({ ...current, ...value })); },
+    goodsSuggestion, suggestingGoods, loadGoodsSuggestion,
+    patch: value => {
+      if (pendingSubmission.current) return;
+      if (value.budget !== undefined) budgetEdited.current = true;
+      if (value.items !== undefined || value.budget !== undefined) invalidateGoodsSuggestion();
+      setForm(current => ({
+        ...current,
+        ...(value.items !== undefined && goodsSuggestion && current.budget === goodsSuggestion ? { budget: '' } : {}),
+        ...value,
+      }));
+    },
     reset: () => {
       if (publishLock.current) return;
       pendingSubmission.current = null;
+      budgetEdited.current = false;
+      invalidateGoodsSuggestion();
       setPublishedRequest(null); setRequestLocked(false); setSelectionError('');
       initializedAddress.current = addresses.data !== undefined;
       setForm({ ...initialForm(), ...(preferred ? { ...fromSavedAddress(preferred), deliveryNote: preferred.deliveryNote ?? '' } : {}) });
@@ -169,6 +212,8 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
       if (!alive.current || !userId) throw new Error('Tài khoản đã thay đổi. Vui lòng thử lại.');
       if (editId || addresses.mutating || publishLock.current || (pendingSubmission.current && !publishedRequest)) throw new Error('Vui lòng xử lý yêu cầu đang đăng trước khi chọn bữa mới.');
       pendingSubmission.current = null;
+      budgetEdited.current = false;
+      invalidateGoodsSuggestion();
       setPublishedRequest(null); setRequestLocked(false);
       setForm(current => ({ ...current,
         title: meal.title, recipe: meal.recipe, budget: String(meal.suggestedGoodsAmount),

@@ -1,0 +1,145 @@
+{
+  "wikibooks_category_counts": {
+    "method": "MediaWiki Action API",
+    "before": {
+      "size": 3851,
+      "pages": 3836,
+      "files": 0,
+      "subcats": 15,
+      "hidden": false
+    },
+    "after": {
+      "size": 3851,
+      "pages": 3836,
+      "files": 0,
+      "subcats": 15,
+      "hidden": false
+    },
+    "downloaded": 3836
+  },
+  "wikibooks_regional_category_counts": {
+    "Vietnamese": {
+      "total": 15,
+      "outside_main": [
+        {
+          "pageid": 32853,
+          "ns": 102,
+          "title": "Cookbook:Nem Assembly"
+        }
+      ]
+    },
+    "Korean": {
+      "total": 8,
+      "outside_main": []
+    }
+  },
+  "wikibooks_related_technique_file": "raw/wikibooks.related-technique.json",
+  "sources": [
+    {
+      "name": "ViFoodRec",
+      "available_at_source": 4000,
+      "downloaded": 4000,
+      "normalized": 4000,
+      "complete": true,
+      "raw_file": "raw/vifoodrec.foods.csv",
+      "sha256": "79a8135e108a6ff1b66338737b816aa1021522b44ae902c98b439398194fcadb",
+      "source_language": "vi",
+      "data_quality_counts": {
+        "some_required_quantity_unresolved": 3738,
+        "missing_technique": 1828,
+        "missing_flavor": 157
+      },
+      "cuisine_labels": {
+        "Việt": 4000
+      },
+      "acquisition": "Official authors' public CSV; upstream recipe reuse terms unverified"
+    },
+    {
+      "name": "Wikibooks Recipes (en)",
+      "available_at_source": 3836,
+      "downloaded": 3836,
+      "normalized": 3836,
+      "complete": true,
+      "raw_file": "raw/wikibooks.recipes.jsonl.gz",
+      "sha256": "05fff8b907a4563e0a44604cf5bda3094007944937ef922ccd7a6d5cf1339733",
+      "source_language": "en",
+      "data_quality_counts": {
+        "missing_servings": 2836,
+        "missing_cooking_minutes": 2912,
+        "missing_cuisine": 3018,
+        "missing_technique": 1948,
+        "missing_flavor": 3233,
+        "some_required_quantity_unresolved": 2583,
+        "missing_ingredients": 8,
+        "missing_steps": 6
+      },
+      "cuisine_labels": {
+        "Nhật": 36,
+        "Philippines": 22,
+        "Mexico": 49,
+        "Ý": 120,
+        "Malaysia": 13,
+        "Trung Quốc": 30,
+        "Pháp": 67,
+        "Ethiopia": 32,
+        "Tây Ban Nha": 23,
+        "Ấn Độ": 148,
+        "Indonesia": 31,
+        "Thổ Nhĩ Kỳ": 15,
+        "Hy Lạp": 17,
+        "Ai Cập": 27,
+        "Nga": 11,
+        "Ba Lan": 13,
+        "Đức": 23,
+        "Hàn": 8,
+        "Brazil": 11,
+        "Canada": 17,
+        "Việt": 14,
+        "Ukraina": 4,
+        "Thụy Điển": 12,
+        "Thái": 37,
+        "Anh": 7,
+        "Liban": 4,
+        "Iran": 6,
+        "Mỹ": 2,
+        "Jamaica": 10,
+        "Ma Rốc": 5,
+        "Bồ Đào Nha": 4
+      },
+      "acquisition": "All page members of Category:Recipes, retrieved via MediaWiki Action API; CC BY-SA, source revision per row"
+    },
+    {
+      "name": "COOKRCP01",
+      "available_at_source": 1156,
+      "downloaded": 1156,
+      "normalized": 1156,
+      "complete": true,
+      "raw_file": "raw/cookrcp01.recipes.jsonl",
+      "sha256": "33a2df36d90e9c296dae44f12d48ec8d501ecf4079300f5054855a02f12722f8",
+      "source_language": "ko",
+      "data_quality_counts": {
+        "missing_servings": 1092,
+        "missing_cooking_minutes": 1156,
+        "missing_cuisine": 1156,
+        "missing_flavor": 1147,
+        "some_required_quantity_unresolved": 740,
+        "missing_technique": 310,
+        "missing_ingredients": 4
+      },
+      "cuisine_labels": {},
+      "acquisition": "Public MFDS detail pages enumerated from the public catalog and matched to the API count"
+    }
+  ],
+  "normalized_total": 8992,
+  "language_policy": "Source recipe names and instruction language retained. An explicit dictionary maps selected ingredient names and technique labels. Unknown or ambiguous metadata uses null.",
+  "translation_review": "Local sample translations were rejected because the tested models changed ingredient names, units, or preparation methods. The main JSONL retains the source text rather than applying those translations.",
+  "wikibooks_license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "label_policy": "Common technique, flavor, and origin labels are inferred from source tags, titles, explicit descriptors, and category membership. Missing and ambiguous labels remain null.",
+  "recovered_records": [
+    {
+      "recipe_id": "cookrcp01_2980",
+      "source": "https://www.foodsafetykorea.go.kr/upload/20190401/20190401023441_1554096881164.pdf#page=57",
+      "note": "Portal index record 2980 matches the title and distinctive preparation tip on printed page 116. The portal detail returned an error. Ingredients, values, and six translated steps were transcribed from the official MFDS cookbook."
+    }
+  ]
+}
