@@ -38,5 +38,6 @@ developer-notes.md
 # Generated artifacts
 /output/
 
-# Local design assets
+# Local tools and design assets
+/tools/
 /design/
