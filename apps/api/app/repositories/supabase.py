@@ -1,6 +1,10 @@
+import asyncio
+import logging
 from typing import Any
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class SupabaseError(RuntimeError):
@@ -22,9 +26,18 @@ class SupabaseRepository:
         *,
         params: dict[str, str],
     ) -> list[dict[str, Any]]:
-        response = await self._client.get(
-            f"/rest/v1/{table}", params=params, headers=self._headers
-        )
+        path = f"/rest/v1/{table}"
+        response = await self._client.get(path, params=params, headers=self._headers)
+        if response.status_code == 401 and response.headers.get("content-type", "").startswith("application/json"):
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if isinstance(error, dict) and error.get("code") == "PGRST303" and error.get("message") == "JWT issued at future":
+                # PostgREST can briefly reject a newly issued gateway token.
+                logger.warning("Retrying Supabase read of %s after PGRST303: JWT issued at future", table)
+                await asyncio.sleep(0.25)
+                response = await self._client.get(path, params=params, headers=self._headers)
         if response.is_error:
             raise SupabaseError(f"Supabase query failed ({response.status_code})")
         payload = response.json()
