@@ -1,3 +1,4 @@
+from math import degrees
 from uuid import UUID
 
 import pytest
@@ -297,6 +298,63 @@ async def test_home_does_not_use_saved_address_as_current_gps():
     assert without_gps.nearby_requests[0].distance_meters is None
     with_gps = await service.get_home_dashboard(USER_ID, nearby_limit=5, latitude=10.781, longitude=106.70)
     assert with_gps.nearby_requests[0].distance_meters == pytest.approx(111.2, abs=1)
+
+
+class HomeRankingRepository(FakeRepository):
+    # In publication order, newest first.
+    candidates = (
+        ('Thiếu tọa độ', None, 5.0, 40),
+        ('Ngoài bán kính', 3_010, 5.0, 40),
+        ('Xa hơn', 2_800, 5.0, 40),
+        ('Nhiều đánh giá', 750, 4.8, 20),
+        ('Ít đánh giá', 720, 5.0, 1),
+        ('Tài khoản mới', 700, 0.0, 0),
+    )
+
+    async def select(self, table, *, params):
+        rows = await super().select(table, params=params)
+        if table == 'shopping_requests':
+            assert params['status'] == 'eq.open'
+            assert params['customer_id'] == f'neq.{USER_ID}'
+            return [
+                {**rows[0], 'id': str(UUID(int=index)), 'customer_id': str(UUID(int=index + 100)),
+                 'title': title, 'published_at': f'2026-09-13T08:{60 - index:02}:00Z',
+                 'delivery_latitude': degrees(distance / 6_371_000) if distance is not None else None,
+                 'delivery_longitude': 0 if distance is not None else None}
+                for index, (title, distance, _, _) in enumerate(self.candidates, 1)
+            ]
+        if table == 'profiles':
+            if params.get('id') == f'eq.{USER_ID}':
+                return [{**rows[0], 'id': str(USER_ID)}]
+            return [
+                {**rows[0], 'id': str(UUID(int=index + 100)), 'average_rating': mean, 'rating_count': count}
+                for index, (_, _, mean, count) in enumerate(self.candidates, 1)
+            ]
+        return rows
+
+
+async def test_home_ranks_by_review_count_and_rating_before_limit():
+    service = MarketplaceService(HomeRankingRepository())
+
+    home = await service.get_home_dashboard(USER_ID, nearby_limit=5, latitude=0, longitude=0)
+    assert [order.title for order in home.nearby_requests] == [
+        'Nhiều đánh giá', 'Tài khoản mới', 'Ít đánh giá', 'Xa hơn',
+    ]
+    assert [order.distance_meters for order in home.nearby_requests] == pytest.approx([750, 700, 720, 2800])
+
+    limited = await service.get_home_dashboard(USER_ID, nearby_limit=1, latitude=0, longitude=0)
+    assert limited.nearby_requests == home.nearby_requests[:1]
+
+    explore = await service.list_explore_requests(
+        USER_ID, query=None, latitude=0, longitude=0, limit=1, radius_meters=3_000,
+    )
+    assert explore[0].title == 'Tài khoản mới'
+
+
+async def test_home_without_gps_prioritizes_newest_order():
+    home = await MarketplaceService(HomeRankingRepository()).get_home_dashboard(USER_ID, nearby_limit=2)
+    assert [order.title for order in home.nearby_requests] == ['Thiếu tọa độ', 'Ngoài bán kính']
+    assert all(order.distance_meters is None for order in home.nearby_requests)
 
 
 @pytest.mark.parametrize('query,expected', [

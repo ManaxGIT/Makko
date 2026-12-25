@@ -40,6 +40,22 @@ def haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> floa
     return earth_radius * 2 * math.asin(math.sqrt(min(1, value)))
 
 
+def _home_request_rank(request: ExploreRequest) -> tuple[float, float]:
+    distance = request.distance_meters
+    if distance is None:
+        return math.inf, math.inf
+
+    neutral_rating = 4.0
+    prior_count = 5
+    review_count = request.owner_rating_count
+    adjusted_rating = (request.owner_average_rating * review_count + neutral_rating * prior_count) / (
+        review_count + prior_count
+    )
+    adjustment = (adjusted_rating - neutral_rating) * 100
+    bounded_adjustment = max(-100, min(100, adjustment))
+    return distance - bounded_adjustment, distance
+
+
 class MarketplaceService:
     def __init__(self, repository: SupabaseRepository) -> None:
         self.repository = repository
@@ -55,6 +71,7 @@ class MarketplaceService:
         radius_meters: int | None,
         province_code: str | None = None,
         ward_code: str | None = None,
+        rank_for_home: bool = False,
     ) -> list[ExploreRequest]:
         if ward_code and not province_code:
             raise HTTPException(422, 'Chọn tỉnh/thành trước khi chọn xã/phường.')
@@ -147,7 +164,11 @@ class MarketplaceService:
             offset += len(requests)
 
         if latitude is not None and longitude is not None:
-            results.sort(key=lambda item: item.distance_meters if item.distance_meters is not None else math.inf)
+            # A stable sort uses the original publication order for remaining ties.
+            if rank_for_home:
+                results.sort(key=_home_request_rank)
+            else:
+                results.sort(key=lambda item: item.distance_meters if item.distance_meters is not None else math.inf)
         return results[:limit]
 
     async def get_home_dashboard(self, user_id: UUID, *, nearby_limit: int, latitude: float | None = None, longitude: float | None = None) -> HomeDashboard:
@@ -170,6 +191,7 @@ class MarketplaceService:
             latitude=latitude,
             longitude=longitude,
             limit=nearby_limit, radius_meters=3_000,
+            rank_for_home=True,
         )
         return HomeDashboard(
             profile=HomeProfile(**profile), location=location, nearby_requests=nearby
