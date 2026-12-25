@@ -1,0 +1,60 @@
+{"id": "01", "pantry": "trứng gà, cà chua", "style": "món Việt mặn", "pair": "pair_01"}
+{"id": "02", "pantry": "trứng gà, cà chua", "style": "món Hàn mặn, hấp", "pair": "pair_01"}
+{"id": "03", "pantry": "trứng gà", "style": "món Việt mặn", "pair": "pair_02"}
+{"id": "04", "pantry": "trứng gà", "style": "món Hàn mặn", "pair": "pair_02"}
+{"id": "05", "pantry": "cơm nguội, thịt gà", "style": "cơm chiên kiểu Việt", "pair": "pair_03"}
+{"id": "06", "pantry": "cơm nguội, thịt gà", "style": "cơm chiên kiểu Hàn", "pair": "pair_03"}
+{"id": "07", "pantry": "thịt bò", "style": "món Việt mặn", "pair": "pair_04"}
+{"id": "08", "pantry": "thịt bò", "style": "món Hàn nướng", "pair": "pair_04"}
+{"id": "09", "pantry": "dưa leo", "style": "món ngâm kiểu Việt", "pair": "pair_05"}
+{"id": "10", "pantry": "dưa leo", "style": "món ngâm kiểu Hàn", "pair": "pair_05"}
+{"id": "11", "pantry": "tôm thẻ, trứng gà", "style": "món mặn kiểu Việt", "pair": "pair_06"}
+{"id": "12", "pantry": "tôm thẻ, trứng gà", "style": "món hấp kiểu Hàn", "pair": "pair_06"}
+{"id": "13", "pantry": "bí đỏ, đậu hũ", "style": "canh kiểu Việt", "pair": "pair_07"}
+{"id": "14", "pantry": "bí đỏ, đậu hũ", "style": "canh kiểu Hàn", "pair": "pair_07"}
+{"id": "15", "pantry": "mực", "style": "món mặn kiểu Việt", "pair": "pair_08"}
+{"id": "16", "pantry": "mực", "style": "canh cay kiểu Hàn", "pair": "pair_08"}
+{"id": "17", "pantry": "khoai tây, trứng gà", "style": "món chiên kiểu Việt", "pair": "pair_09"}
+{"id": "18", "pantry": "khoai tây, trứng gà", "style": "món mặn kiểu Hàn", "pair": "pair_09"}
+{"id": "19", "pantry": "bún tươi, tàu hũ chiên", "style": "món xào kiểu Việt", "pair": "pair_10"}
+{"id": "20", "pantry": "bún tươi, tàu hũ chiên", "style": "món rim kiểu Hàn", "pair": "pair_10"}
+{"id": "21", "pantry": "giá đỗ tương", "style": "món Việt xào", "pair": "pair_11"}
+{"id": "22", "pantry": "giá đỗ tương", "style": "món Hàn mặn", "pair": "pair_11"}
+{"id": "23", "pantry": "đậu hũ", "style": "món Việt mặn", "pair": "pair_12"}
+{"id": "24", "pantry": "đậu hũ", "style": "món Hàn mặn", "pair": "pair_12"}
+{"id": "25", "pantry": "cơm chín, thịt bò", "style": "món Việt mặn", "pair": "pair_13"}
+{"id": "26", "pantry": "cơm chín, thịt bò", "style": "món Hàn", "pair": "pair_13"}
+{"id": "27", "pantry": "tôm thẻ, mực", "style": "canh Việt chua", "pair": "pair_14"}
+{"id": "28", "pantry": "tôm thẻ, mực", "style": "canh Hàn cay", "pair": "pair_14"}
+{"id": "29", "pantry": "cơm nguội, kimchi cải thảo", "style": "cơm chiên kiểu Việt", "pair": "pair_15"}
+{"id": "30", "pantry": "cơm nguội, kimchi cải thảo", "style": "món Hàn", "pair": "pair_15"}
+{"id": "31", "pantry": "bí đỏ, đậu đen", "style": "chè Việt ngọt"}
+{"id": "32", "pantry": "đậu xanh", "style": "chè Việt ngọt"}
+{"id": "33", "pantry": "hạt sen tươi", "style": "chè Việt ngọt"}
+{"id": "34", "pantry": "chuối chín", "style": "món Việt ngọt, chiên"}
+{"id": "35", "pantry": "tôm", "style": "món Việt mặn, chiên"}
+{"id": "36", "pantry": "ốc móng tay", "style": "món Việt hấp"}
+{"id": "37", "pantry": "thịt ba chỉ", "style": "món Việt mặn, kho"}
+{"id": "38", "pantry": "vịt, măng tươi", "style": "món nấu kiểu Việt"}
+{"id": "39", "pantry": "thịt gà", "style": "món Việt nướng"}
+{"id": "40", "pantry": "thịt gà, khoai tây", "style": "món Việt hầm"}
+{"id": "41", "pantry": "củ cải trắng, nấm kim châm", "style": "canh Việt"}
+{"id": "42", "pantry": "cơm nguội, kimchi cải thảo", "style": "món Hàn cay, hấp"}
+{"id": "43", "pantry": "trứng gà", "style": "món Hàn áp chảo"}
+{"id": "44", "pantry": "cà tím, cơm chín", "style": "cơm chiên kiểu Hàn"}
+{"id": "45", "pantry": "rong biển khô, khoai tây", "style": "canh Hàn mặn"}
+{"id": "46", "pantry": "thịt bò", "style": "món Hàn mặn ngọt, nướng"}
+{"id": "47", "pantry": "đậu hũ non, khoai môn", "style": "canh cay kiểu Hàn"}
+{"id": "48", "pantry": "dưa leo, củ cải trắng", "style": "món Hàn chua ngọt, ngâm"}
+{"id": "49", "pantry": "củ ngưu bàng, tàu hũ chiên", "style": "món Hàn mặn ngọt, rim"}
+{"id": "50", "pantry": "trứng gà, lá mơ", "style": "món Việt mặn, chiên"}
+{"id": "51", "pantry": "mực", "style": ""}
+{"id": "52", "pantry": "mực", "style": "món Việt, xào"}
+{"id": "53", "pantry": "trứng", "style": ""}
+{"id": "54", "pantry": "đậu hũ", "style": "món Hàn"}
+{"id": "55", "pantry": "", "style": "món Việt mặn, xào"}
+{"id": "56", "pantry": "", "style": "món Hàn mặn, hấp"}
+{"id": "57", "pantry": "", "style": "canh Việt chua"}
+{"id": "58", "pantry": "", "style": "canh Hàn cay"}
+{"id": "59", "pantry": "", "style": "chè Việt ngọt"}
+{"id": "60", "pantry": "", "style": "món Hàn ấm bụng, có nước, ăn tối"}
