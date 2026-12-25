@@ -71,3 +71,21 @@ class TransitionOrderBody(ApiModel):
 class OrderActionResult(ApiModel):
     request_id: UUID
     status: OrderStatus
+
+
+class OrderAcceptanceTier(ApiModel):
+    daily_limit: int
+    completed_orders: int
+    good_reviews: int
+    good_review_percent: int
+
+
+class OrderAcceptanceQuota(ApiModel):
+    daily_limit: int
+    used: int
+    remaining: int
+    resets_at: datetime
+    completed_orders: int
+    customer_reviews: int
+    good_reviews: int
+    next_tier: OrderAcceptanceTier | None

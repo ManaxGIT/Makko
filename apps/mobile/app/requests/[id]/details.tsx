@@ -23,7 +23,8 @@ import { fontFamilies, fontSizes } from '@/theme/typography';
 import { ExploreRequest, ExploreRequestItem, getExploreRequest } from '@/features/explore/api';
 import { markExploreRequestUnavailable } from '@/features/explore/unavailableRequests';
 import { useCurrentLocation } from '@/features/location/LocationProvider';
-import { acceptOrder, getOrderDetail, OrderStatus } from '@/features/orders/api';
+import { acceptOrder, getOrderDetail, OrderAcceptanceLimitError, OrderStatus } from '@/features/orders/api';
+import { useOrderAcceptanceQuota } from '@/features/orders/useOrderAcceptanceQuota';
 
 type SymbolName = ComponentProps<typeof SymbolView>['name'];
 
@@ -135,10 +136,10 @@ function ShoppingItem({
 export default function RequestDetailsRoute() {
   const { session } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
-  return <RequestDetailsScreen key={`${session?.user.id ?? 'signed-out'}:${id}`} />;
+  return <RequestDetailsScreen key={`${session?.user.id ?? 'signed-out'}:${id}`} userId={session?.user.id} />;
 }
 
-function RequestDetailsScreen() {
+function RequestDetailsScreen({ userId }: { userId?: string }) {
   const router = useRouter();
   const { coordinates } = useCurrentLocation();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -149,6 +150,11 @@ function RequestDetailsScreen() {
   const [participantStatus, setParticipantStatus] = useState<OrderStatus | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [accepting, setAccepting] = useState(false);
+  const acceptingRef = useRef(false);
+  const {
+    quota, error: quotaError, loading: quotaLoading, refresh: refreshQuota, receiveQuota,
+  } = useOrderAcceptanceQuota(request && !participantStatus ? userId : undefined);
+  const exhausted = quota?.remaining === 0;
 
   const readVersion = useRef(0);
   const locationKey = coordinates ? `${coordinates.latitude},${coordinates.longitude}` : 'none';
@@ -215,15 +221,18 @@ function RequestDetailsScreen() {
   const visibleItems = expanded ? shoppingItems : shoppingItems.slice(0, 3);
 
   const handleAccept = async () => {
-    if (!id || accepting) return;
+    if (!id || !userId || acceptingRef.current || exhausted) return;
+    acceptingRef.current = true;
     setAccepting(true);
     try {
-      await acceptOrder(id);
+      await acceptOrder(id, userId);
       markExploreRequestUnavailable(id);
       router.replace(`/requests/${id}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (message.includes('request_not_available')) {
+      if (error instanceof OrderAcceptanceLimitError) {
+        receiveQuota(error.quota);
+      } else if (message.includes('request_not_available')) {
         markExploreRequestUnavailable(id);
         Alert.alert(
           'Yêu cầu đã có người nhận',
@@ -234,6 +243,7 @@ function RequestDetailsScreen() {
         Alert.alert('Không thể nhận đơn', message || 'Vui lòng thử lại sau.');
       }
     } finally {
+      acceptingRef.current = false;
       setAccepting(false);
     }
   };
@@ -362,18 +372,32 @@ function RequestDetailsScreen() {
       </ScrollView>}
 
       {!loading && request && !participantStatus ? <View style={styles.footer}>
-        <View>
-          <Text style={styles.rewardLabel}>Phí đi chợ</Text>
-          <Text style={styles.reward}>{formatMoney(request.deliveryFee, request.currency)}</Text>
+        <View style={styles.footerRow}>
+          <Text style={styles.quotaText} accessibilityLiveRegion="polite">
+            {quota ? exhausted
+              ? `Đã dùng ${quota.used}/${quota.dailyLimit} lượt. Ngày mới từ 00:00 ${new Date(quota.resetsAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit' })}.`
+              : `Hôm nay còn ${quota.remaining}/${quota.dailyLimit} lượt nhận đơn`
+              : quotaError ? 'Chưa tải được hạn mức nhận đơn.' : 'Đang tải lượt nhận đơn…'}
+          </Text>
+          {(exhausted || quotaError) && <Pressable accessibilityRole="button" disabled={quotaLoading} onPress={() => void refreshQuota()}>
+            <Text style={styles.reward}>{quotaLoading ? 'Đang tải…' : 'Cập nhật'}</Text>
+          </Pressable>}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          disabled={accepting}
-          onPress={handleAccept}
-          style={({ pressed }) => [styles.acceptButton, (pressed || accepting) && styles.pressed]}
-        >
-          <Text style={styles.acceptButtonText}>{accepting ? 'Đang nhận đơn...' : 'Nhận đi chợ giúp'}</Text>
-        </Pressable>
+        <View style={styles.footerRow}>
+          <View>
+            <Text style={styles.rewardLabel}>Phí đi chợ</Text>
+            <Text style={styles.reward}>{formatMoney(request.deliveryFee, request.currency)}</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={accepting || exhausted || !userId}
+            accessibilityState={{ disabled: accepting || exhausted || !userId, busy: accepting }}
+            onPress={handleAccept}
+            style={({ pressed }) => [styles.acceptButton, (pressed || accepting || exhausted) && styles.pressed]}
+          >
+            <Text style={styles.acceptButtonText}>{accepting ? 'Đang nhận đơn...' : exhausted ? 'Hết lượt hôm nay' : 'Nhận đi chợ giúp'}</Text>
+          </Pressable>
+        </View>
       </View> : null}
     </SafeAreaView>
   );
@@ -495,15 +519,15 @@ const styles = StyleSheet.create({
   expandButton: { alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
   expandButtonText: { color: colors.coral, fontFamily: fontFamilies.body, fontSize: fontSizes.body },
   footer: {
-    alignItems: 'center',
     backgroundColor: colors.surface,
     borderTopColor: colors.border,
     borderTopWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 12,
+    gap: 8,
   },
+  footerRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  quotaText: { flex: 1, color: colors.muted, fontFamily: fontFamilies.body, fontSize: fontSizes.bodySmall },
   rewardLabel: {
     color: colors.muted,
     fontFamily: fontFamilies.body,

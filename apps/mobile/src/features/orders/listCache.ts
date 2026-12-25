@@ -1,4 +1,4 @@
-import type { AccountReputation, OrderSummary } from './api';
+import type { AccountReputation, OrderAcceptanceQuota, OrderSummary } from './api';
 
 type Scope = 'active' | 'history';
 type Entry = { data?: OrderSummary[]; updatedAt: number; version: number; pending?: Promise<OrderSummary[] | null> };
@@ -10,8 +10,9 @@ export function orderListEntry(userId: string, scope: Scope): Entry {
   if (!entry) { entry = { updatedAt: 0, version: 0 }; entries.set(key, entry); }
   return entry;
 }
-export function clearOrderLists() { entries.clear(); reputationEntries.clear(); profileEntries.clear(); avatarUrls.clear(); weeklyEntries.clear(); }
+export function clearOrderLists() { entries.clear(); reputationEntries.clear(); profileEntries.clear(); avatarUrls.clear(); weeklyEntries.clear(); acceptanceQuotaEntries.clear(); }
 export function invalidateOrderLists() {
+  for (const entry of acceptanceQuotaEntries.values()) { entry.updatedAt = 0; entry.version += 1; entry.pending = undefined; }
   for (const entry of profileEntries.values()) { entry.updatedAt = 0; entry.version += 1; entry.pending = undefined; }
   for (const entry of reputationEntries.values()) { entry.updatedAt = 0; entry.version += 1; entry.pending = undefined; }
   for (const entry of entries.values()) { entry.updatedAt = 0; entry.version += 1; entry.pending = undefined; }
@@ -36,6 +37,44 @@ export function fetchOrderList(userId: string, scope: Scope, load: () => Promise
   }).finally(() => { if (entry.pending === pending) entry.pending = undefined; });
   entry.pending = pending;
   return pending;
+}
+
+type AcceptanceQuotaEntry = {
+  data?: OrderAcceptanceQuota; updatedAt: number; version: number; pending?: Promise<OrderAcceptanceQuota | null>;
+};
+const acceptanceQuotaEntries = new Map<string, AcceptanceQuotaEntry>();
+export const acceptanceQuotaFreshMs = 30_000;
+
+export function acceptanceQuotaEntry(userId: string) {
+  let entry = acceptanceQuotaEntries.get(userId);
+  if (!entry) {
+    entry = { updatedAt: 0, version: 0 };
+    acceptanceQuotaEntries.set(userId, entry);
+  }
+  return entry;
+}
+
+export function fetchAcceptanceQuota(userId: string, load: () => Promise<OrderAcceptanceQuota>) {
+  const entry = acceptanceQuotaEntry(userId);
+  if (entry.pending) return entry.pending;
+  const version = entry.version;
+  const pending = load().then(data => {
+    if (acceptanceQuotaEntries.get(userId) !== entry || entry.version !== version) return null;
+    entry.data = data;
+    entry.updatedAt = Date.now();
+    return data;
+  }).finally(() => { if (entry.pending === pending) entry.pending = undefined; });
+  entry.pending = pending;
+  return pending;
+}
+
+export function patchAcceptanceQuota(userId: string, expected: AcceptanceQuotaEntry, data: OrderAcceptanceQuota) {
+  if (acceptanceQuotaEntries.get(userId) !== expected) return false;
+  expected.version += 1;
+  expected.pending = undefined;
+  expected.data = data;
+  expected.updatedAt = Date.now();
+  return true;
 }
 
 // Received reviews are immutable; retain loaded pages when refreshing the first page.

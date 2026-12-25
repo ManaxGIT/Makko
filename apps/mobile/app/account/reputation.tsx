@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { getReceivedReviews, type AccountReputation, type ReceivedReview } from '@/features/orders/api';
 import { appendReputation, fetchReputation, reputationEntry, reputationFreshMs } from '@/features/orders/listCache';
 import { OrderScreenHeader } from '@/features/orders/OrderScreenHeader';
+import { useOrderAcceptanceQuota } from '@/features/orders/useOrderAcceptanceQuota';
 import { colors } from '@/theme/colors';
 import { fontFamilies, fontSizes, lineHeights, letterSpacing } from '@/theme/typography';
 
@@ -36,6 +37,9 @@ export default function ReputationRoute() {
 }
 function ReputationScreen({ userId }: { userId: string }) {
   const entry = reputationEntry(userId);
+  const {
+    quota, error: quotaError, loading: quotaLoading, refresh: refreshQuota,
+  } = useOrderAcceptanceQuota(userId);
   const [data, setData] = useState<AccountReputation | undefined>(entry.data);
   const [error, setError] = useState('');
   const [fetching, setFetching] = useState(false);
@@ -76,10 +80,30 @@ function ReputationScreen({ userId }: { userId: string }) {
   };
   return <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
     <OrderScreenHeader title="Đánh giá & uy tín" />
-    <FlatList data={data?.reviews ?? []} keyExtractor={item => item.id} renderItem={({ item }) => <ReviewCard review={item} />} contentContainerStyle={s.content} ItemSeparatorComponent={() => <View style={s.separator} />} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.coral} />}
+    <FlatList data={data?.reviews ?? []} keyExtractor={item => item.id} renderItem={({ item }) => <ReviewCard review={item} />} contentContainerStyle={s.content} ItemSeparatorComponent={() => <View style={s.separator} />} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void load(true); void refreshQuota(); }} tintColor={colors.coral} />}
       ListHeaderComponent={<>
         {!data && fetching && <ActivityIndicator color={colors.coral} />}
-        {data && <><View style={s.summary}><Text style={s.eyebrow}>ĐÁNH GIÁ TỪ NGƯỜI CÙNG ĐƠN</Text>{data.ratingCount ? <><Text style={s.score}>{data.averageRating.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}<Text style={s.small}> / 5</Text></Text><Stars rating={data.averageRating} /><Text style={s.small}>Dựa trên {data.ratingCount} lượt đánh giá đã nhận</Text></> : <><Text style={s.newMember}>Thành viên mới</Text><Stars rating={0} /><Text style={s.small}>Chưa có lượt đánh giá nào</Text></>}</View>{data.ratingCount > 0 && <View style={s.listHeading}><Text style={s.sectionTitle}>Đánh giá đã nhận</Text><Text style={s.small}>Mới nhất</Text>{fetching && !refreshing && <ActivityIndicator color={colors.coral} size="small" />}</View>}</>}
+        {data && <View style={s.summary}><Text style={s.eyebrow}>ĐÁNH GIÁ TỪ NGƯỜI CÙNG ĐƠN</Text>{data.ratingCount ? <><Text style={s.score}>{data.averageRating.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}<Text style={s.small}> / 5</Text></Text><Stars rating={data.averageRating} /><Text style={s.small}>Dựa trên {data.ratingCount} lượt đánh giá đã nhận</Text></> : <><Text style={s.newMember}>Thành viên mới</Text><Stars rating={0} /><Text style={s.small}>Chưa có lượt đánh giá nào</Text></>}</View>}
+        {(quota || quotaLoading || quotaError) && <View style={[s.card, s.quotaCard]}>
+          <Text style={s.bold}>Hạn mức nhận đơn đi chợ</Text>
+          {quota && <>
+            <Text style={s.body}>Hôm nay còn {quota.remaining}/{quota.dailyLimit} lượt</Text>
+            {quota.nextTier ? <>
+              <Text style={s.bold}>Mức tiếp theo · {quota.nextTier.dailyLimit} lượt/ngày</Text>
+              <Text style={s.small}>Đơn đi chợ đã hoàn thành {quota.completedOrders}/{quota.nextTier.completedOrders}</Text>
+              <Text style={s.small}>Đánh giá 4–5 sao từ khách {quota.goodReviews}/{quota.nextTier.goodReviews}</Text>
+              <Text style={s.small}>
+                Tỷ lệ đánh giá tốt {quota.customerReviews ? `${Math.floor(quota.goodReviews * 100 / quota.customerReviews)}%` : 'chưa có'} · Cần từ {quota.nextTier.goodReviewPercent}%
+              </Text>
+            </> : <Text style={s.small}>Bạn đang ở mức cao nhất.</Text>}
+          </>}
+          {!quota && quotaLoading && <ActivityIndicator color={colors.coral} />}
+          {quotaError && <View accessibilityRole="alert">
+            <Text style={s.small}>Chưa tải được hạn mức nhận đơn.</Text>
+            <Pressable accessibilityRole="button" onPress={() => void refreshQuota()}><Text style={s.link}>Thử lại</Text></Pressable>
+          </View>}
+        </View>}
+        {!!data && data.ratingCount > 0 && <View style={s.listHeading}><Text style={s.sectionTitle}>Đánh giá đã nhận</Text><Text style={s.small}>Mới nhất</Text>{fetching && !refreshing && <ActivityIndicator color={colors.coral} size="small" />}</View>}
         {!!error && <View style={s.error} accessibilityRole="alert"><Text style={s.small}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load(true)}><Text style={s.link}>Thử lại</Text></Pressable></View>}
       </>}
       ListEmptyComponent={data?.ratingCount === 0 ? <View style={s.empty}><View style={s.emptyIcon}><Text style={s.emptyStar}>☆</Text></View><Text style={s.emptyTitle}>{'Mỗi chuyến đi chợ,\nthêm một niềm tin'}</Text><Text style={[s.small, s.center]}>Sau khi đơn hoàn thành, người cùng đơn có thể gửi đánh giá cho bạn. Các đánh giá sẽ xuất hiện tại đây.</Text></View> : null}
@@ -90,6 +114,7 @@ function ReputationScreen({ userId }: { userId: string }) {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background }, flex: { flex: 1 }, content: { padding: 20, flexGrow: 1 }, separator: { height: 12 }, center: { textAlign: 'center' },
   summary: { alignItems: 'center', gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 20, backgroundColor: colors.surface, paddingVertical: 26, paddingHorizontal: 16 },
+  quotaCard: { marginTop: 14, gap: 8 },
   eyebrow: { fontFamily: fontFamilies.bodyBold, fontSize: fontSizes.caption, lineHeight: lineHeights.caption, letterSpacing: letterSpacing.eyebrow, color: colors.coral, textAlign: 'center' }, score: { fontFamily: fontFamilies.display, fontSize: fontSizes.display, lineHeight: lineHeights.display, color: colors.forest }, newMember: { fontFamily: fontFamilies.display, fontSize: fontSizes.pageTitle, lineHeight: lineHeights.pageTitle, textAlign: 'center', color: colors.forest },
   starSlot: { width: 23, height: 25 }, starFill: { position: 'absolute', left: 0, top: 0, height: 25, overflow: 'hidden' },
   stars: { flexDirection: 'row', gap: 4 }, starFallback: { fontSize: fontSizes.pageTitle }, small: { color: colors.muted, fontFamily: fontFamilies.body, fontSize: fontSizes.bodySmall, lineHeight: lineHeights.bodySmall }, note: { color: colors.muted, fontFamily: fontFamilies.body, fontSize: fontSizes.caption, lineHeight: lineHeights.caption },

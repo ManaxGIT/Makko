@@ -78,6 +78,31 @@ test('a failed background read keeps the previous list and permits retry', async
   assert.equal(await c.fetchOrderList('alice', 'active', async () => updated), updated);
 });
 
+test('quota conflicts beat older reads and quota data is cleared on sign-out', async () => {
+  const c = cache(), request = deferred();
+  const entry = c.acceptanceQuotaEntry('alice');
+  const older = c.fetchAcceptanceQuota('alice', () => request.promise);
+  assert.equal(c.fetchAcceptanceQuota('alice', () => assert.fail('duplicated read')), older);
+
+  const exhausted = { dailyLimit: 2, used: 2, remaining: 0 };
+  assert.equal(c.patchAcceptanceQuota('alice', entry, exhausted), true);
+  request.resolve({ dailyLimit: 2, used: 1, remaining: 1 });
+  assert.equal(await older, null);
+  assert.equal(entry.data, exhausted);
+  assert.equal(c.acceptanceQuotaEntry('bob').data, undefined);
+
+  c.invalidateOrderLists();
+  assert.equal(entry.updatedAt, 0);
+  assert.equal(entry.data, exhausted);
+  const pending = deferred();
+  const read = c.fetchAcceptanceQuota('alice', () => pending.promise);
+  c.clearOrderLists();
+  pending.resolve(exhausted);
+  assert.equal(await read, null);
+  assert.equal(c.patchAcceptanceQuota('alice', entry, exhausted), false);
+  assert.equal(c.acceptanceQuotaEntry('alice').data, undefined);
+});
+
 test('reputation deduplicates reads and caches an empty result per account', async () => {
   const c = cache(), request = deferred();
   let calls = 0;

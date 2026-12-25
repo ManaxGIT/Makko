@@ -9,7 +9,7 @@ from app.models.user import CurrentUser
 from app.repositories.supabase import SupabaseRepository
 from app.services.recipes import RecipeService
 from app.schemas.recipes import RecipeSnapshot
-from app.schemas.orders import OrderActionResult, OrderDetail, OrderSummary, OrderTracking, TransitionOrderBody
+from app.schemas.orders import OrderAcceptanceQuota, OrderActionResult, OrderDetail, OrderSummary, OrderTracking, TransitionOrderBody
 from app.services.chat import ChatService
 from app.schemas.chat import ChatConversation, ChatMessage, SendMessageBody
 from app.services.marketplace import MarketplaceService
@@ -75,6 +75,14 @@ async def list_orders(
     scope: Literal["all", "active", "history"] = "all",
 ) -> list[OrderSummary]:
     return await MarketplaceService(repository).list_orders(user.id, limit=limit, scope=scope)
+
+
+@router.get("/acceptance-quota", response_model=OrderAcceptanceQuota, response_model_by_alias=True)
+async def get_order_acceptance_quota(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    repository: Annotated[SupabaseRepository, Depends(get_repository)],
+) -> OrderAcceptanceQuota:
+    return await MarketplaceService(repository).get_order_acceptance_quota(user.access_token)
 
 
 @router.get("/{request_id}/tracking", response_model=OrderTracking, response_model_by_alias=True)

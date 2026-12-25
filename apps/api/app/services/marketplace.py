@@ -5,11 +5,13 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from app.repositories.supabase import SupabaseError, SupabaseRepository
 from app.services.recipes import RecipeService
 from app.schemas.explore import ExploreItem, ExploreRequest
 from app.schemas.home import HomeDashboard, HomeLocation, HomeProfile
 from app.schemas.orders import (
+    OrderAcceptanceQuota,
     OrderActionResult,
     OrderCounterpart,
     OrderDetail,
@@ -453,11 +455,30 @@ class MarketplaceService:
             role="customer" if is_customer else "shopper", status=request["status"],
         )
 
-    async def accept_request(self, request_id: UUID, access_token: str) -> OrderActionResult:
-        await self.repository.rpc_as_user(
-            "accept_request", payload={"target_request_id": str(request_id)},
-            access_token=access_token,
+    async def get_order_acceptance_quota(self, access_token: str) -> OrderAcceptanceQuota:
+        quota = await self.repository.rpc_as_user(
+            "get_order_acceptance_quota", payload={}, access_token=access_token,
         )
+        return OrderAcceptanceQuota.model_validate(quota)
+
+    async def accept_request(self, request_id: UUID, access_token: str) -> OrderActionResult:
+        try:
+            await self.repository.rpc_as_user(
+                "accept_request", payload={"target_request_id": str(request_id)},
+                access_token=access_token,
+            )
+        except SupabaseError as error:
+            if str(error) != "order_acceptance_limit_reached":
+                raise
+            try:
+                quota = OrderAcceptanceQuota.model_validate_json(error.details)
+            except ValidationError:
+                raise SupabaseError("Invalid order acceptance quota response") from error
+            raise HTTPException(409, detail={
+                "code": "order_acceptance_limit_reached",
+                "message": "Bạn đã dùng hết lượt nhận đơn hôm nay.",
+                "quota": quota.model_dump(mode="json", by_alias=True),
+            }) from error
         return OrderActionResult(request_id=request_id, status="accepted")
 
     async def release_accepted_request(

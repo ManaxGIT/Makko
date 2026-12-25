@@ -1,5 +1,5 @@
-import { invalidateOrderLists } from './listCache';
-import { apiGet, apiPatch, apiPost } from '@/lib/api';
+import { acceptanceQuotaEntry, fetchAcceptanceQuota, invalidateOrderLists } from './listCache';
+import { ApiError, apiGet, apiPatch, apiPost } from '@/lib/api';
 import type { ExploreRequest } from '@/features/explore/api';
 
 export type OrderStatus =
@@ -71,8 +71,47 @@ export function getOrderDetail(
   return apiGet<OrderDetail>(`/api/v1/orders/${requestId}/details`, location);
 }
 
-export function acceptOrder(requestId: string) {
-  return apiPost<OrderActionResult>(`/api/v1/orders/${requestId}/accept`).then(result => { invalidateOrderLists(); return result; });
+export type OrderAcceptanceQuota = {
+  dailyLimit: number;
+  used: number;
+  remaining: number;
+  resetsAt: string;
+  completedOrders: number;
+  customerReviews: number;
+  goodReviews: number;
+  nextTier: { dailyLimit: number; completedOrders: number; goodReviews: number; goodReviewPercent: number } | null;
+};
+
+export function getOrderAcceptanceQuota(userId: string) {
+  return apiGet<OrderAcceptanceQuota>('/api/v1/orders/acceptance-quota', undefined, userId);
+}
+
+export class OrderAcceptanceLimitError extends Error {
+  constructor(public readonly quota: OrderAcceptanceQuota) {
+    super('Bạn đã dùng hết lượt nhận đơn hôm nay.');
+  }
+}
+
+export async function acceptOrder(requestId: string, userId: string) {
+  const quotaEntry = acceptanceQuotaEntry(userId);
+  try {
+    const result = await apiPost<OrderActionResult>(`/api/v1/orders/${requestId}/accept`, undefined, userId);
+    invalidateOrderLists();
+    if (acceptanceQuotaEntry(userId) === quotaEntry) {
+      void fetchAcceptanceQuota(userId, () => getOrderAcceptanceQuota(userId)).catch(() => {
+        // A focused quota screen can retry the read after a successful acceptance.
+      });
+    }
+    return result;
+  } catch (error) {
+    const detail = error instanceof ApiError && error.status === 409
+      ? error.detail as { code?: string; quota?: OrderAcceptanceQuota } | null
+      : null;
+    if (detail?.code === 'order_acceptance_limit_reached' && detail.quota) {
+      throw new OrderAcceptanceLimitError(detail.quota);
+    }
+    throw error;
+  }
 }
 
 export function releaseOrder(requestId: string) {

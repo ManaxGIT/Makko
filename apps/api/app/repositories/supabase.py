@@ -4,7 +4,9 @@ import httpx
 
 
 class SupabaseError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, details: Any = None) -> None:
+        super().__init__(message)
+        self.details = details
 
 
 class SupabaseRepository:
@@ -67,8 +69,11 @@ class SupabaseRepository:
             },
         )
         if response.is_error:
-            detail = response.json().get("message") if response.headers.get("content-type", "").startswith("application/json") else None
-            raise SupabaseError(detail or f"Supabase transaction failed ({response.status_code})")
+            error = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+            raise SupabaseError(
+                error.get("message") or f"Supabase transaction failed ({response.status_code})",
+                details=error.get("details"),
+            )
         return response.json()
 
     async def rpc_as_service(self, function: str, *, payload: dict[str, Any]) -> Any:

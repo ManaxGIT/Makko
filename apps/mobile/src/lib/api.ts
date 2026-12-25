@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase';
 const apiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number) { super(message); }
+  constructor(message: string, public readonly status: number, public readonly detail?: unknown) { super(message); }
 }
 
 type QueryParams = Record<string, string | number | null | undefined>;
@@ -30,10 +30,10 @@ async function apiRequest<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: 
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
-  const payload = await response.json().catch(() => null) as { detail?: string } | T | null;
+  const payload = await response.json().catch(() => null) as { detail?: unknown } | T | null;
   if (!response.ok) {
     const detail = payload && typeof payload === 'object' && 'detail' in payload ? payload.detail : null;
-    throw new ApiError(typeof detail === 'string' ? detail : `API trả về lỗi ${response.status}.`, response.status);
+    throw new ApiError(typeof detail === 'string' ? detail : `API trả về lỗi ${response.status}.`, response.status, detail);
   }
   return payload as T;
 }
