@@ -14,6 +14,7 @@ function provider(initialData) {
   const context = { exports: {}, Date, Math, Set, Error, require(name) {
     if (name === 'react') return {
       createContext: () => ({ Provider: 'provider' }), useContext: () => null,
+      useCallback: callback => callback,
       useState(initial) {
         const i = index++;
         if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial;
