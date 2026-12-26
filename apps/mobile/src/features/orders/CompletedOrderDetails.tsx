@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OrderScreenHeader } from './OrderScreenHeader';
+import { PurchasePricesPanel } from './PurchasePricesPanel';
 import { EvidenceGallery } from './EvidenceGallery';
 import { getOrderReview, type OrderDetail, type OrderReviewContext } from './api';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -35,7 +36,7 @@ export function CompletedOrderDetails({ order }: { order: OrderDetail }) {
   const money = (value: number | null) => value === null ? 'Chưa chốt' : new Intl.NumberFormat('vi-VN', { style: 'currency', currency: order.currency, maximumFractionDigits: 0 }).format(value);
   return <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
     <OrderScreenHeader title="Chi tiết yêu cầu" />
-    <ScrollView contentContainerStyle={s.scroll}>
+    <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
       <LinearGradient colors={[colors.cream, colors.orange]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.hero}><Text style={s.produce}>🥬 🥕 🍅</Text><Text style={s.status}>✓ Đã hoàn thành</Text></LinearGradient>
       <View style={s.content}>
         <Text style={s.title}>{order.title}</Text><Text selectable style={s.small}>Đơn #{order.id.slice(0, 8)}{order.publishedAt ? ` · ${new Date(order.publishedAt).toLocaleDateString('vi-VN')}` : ''}</Text>
@@ -49,6 +50,8 @@ export function CompletedOrderDetails({ order }: { order: OrderDetail }) {
         <View style={s.card}><Text style={s.bold}>Thông tin giao hàng</Text><Text style={s.body}>{[order.deliveryLine1, order.deliveryWard, order.deliveryDistrict, order.deliveryCity].filter(Boolean).join(', ')}</Text>{order.deliverBy && <Text style={s.small}>Giao trước {new Date(order.deliverBy).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</Text>}<Text style={s.small}>Thanh toán: {order.paymentMethod === 'cash' ? 'Tiền mặt' : order.paymentMethod === 'bank_transfer' ? 'Chuyển khoản' : 'Chưa có thông tin'}</Text></View>
         <View style={s.card}><View style={s.row}><Text style={s.body}>Tiền hàng đã thỏa thuận</Text><Text style={s.bold}>{money(order.estimatedItemsTotal)}</Text></View><View style={s.row}><Text style={s.body}>Phí đi chợ</Text><Text style={s.bold}>{money(order.deliveryFee)}</Text></View><View style={[s.row, s.total]}><Text style={s.bold}>Tổng thanh toán</Text><Text style={s.accent}>{money(order.estimatedItemsTotal === null ? null : order.estimatedItemsTotal + order.deliveryFee)}</Text></View></View>
         <Text style={s.small}>Mua đủ, đúng yêu cầu: người nhận giữ phần tiết kiệm và chịu phần vượt giá. Thiếu hoặc thay món cần hai bên đồng ý và điều chỉnh tiền.</Text>
+        {order.role === 'shopper' && order.status === 'completed' && session &&
+          <PurchasePricesPanel key={`${session.user.id}:${order.id}`} order={order} userId={session.user.id} />}
         <EvidenceGallery requestId={order.id} />
       </View>
     </ScrollView>

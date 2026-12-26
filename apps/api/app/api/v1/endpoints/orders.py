@@ -27,7 +27,29 @@ from app.services.reviews import ReviewService
 from app.schemas.goods_agreement import GoodsAmountAgreement, ProposeGoodsAmountBody, RespondGoodsAmountBody
 from app.services.goods_agreement import GoodsAgreementService
 
+from app.schemas.purchase_prices import SavedPurchasePrice, SavePurchasePrices
+from app.services.purchase_prices import PurchasePriceService
+
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+
+@router.get("/{request_id}/purchase-prices", response_model=list[SavedPurchasePrice])
+async def get_purchase_prices(
+    request_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    repository: Annotated[SupabaseRepository, Depends(get_repository)],
+) -> list[SavedPurchasePrice]:
+    return await PurchasePriceService(repository).fetch(request_id, user.id)
+
+
+@router.post("/{request_id}/purchase-prices", response_model=list[SavedPurchasePrice])
+async def save_purchase_prices(
+    request_id: UUID,
+    body: SavePurchasePrices,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    repository: Annotated[SupabaseRepository, Depends(get_repository)],
+) -> list[SavedPurchasePrice]:
+    return await PurchasePriceService(repository).fetch(request_id, user.id, body)
 
 
 @router.get('/{request_id}/recipe', response_model=RecipeSnapshot, response_model_by_alias=True)
