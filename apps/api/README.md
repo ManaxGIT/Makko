@@ -67,8 +67,11 @@ tables or read-only RPCs directly.
   catalog. Uses local BGE-M3 embeddings plus PostgreSQL trigram ranking and
   returns up to `limitPerSource` matches per supermarket, with each source's
   original listed price and unit context. Optional paired `quantity` and `unit`
-  fields request a per-result estimate when the source explicitly supports that
-  price basis and unit conversion.
+  fields request a per-result estimate. Estimates require
+  `PRODUCT_PRICE_SUGGESTIONS_ENABLED=true`, a verified product identity and form,
+  and explicitly supported unit conversion in the source. The setting defaults
+  to false. When enabled, an untreated ingredient request excludes processed,
+  frozen, or differently cut products unless the requested form matches.
 
 All endpoints except health and OpenAPI documentation require
 `Authorization: Bearer <access-token>`.
@@ -126,15 +129,26 @@ source-scoped `record_key`. First use downloads BGE-M3 weights into the local
 Hugging Face cache; later searches run the model locally. Reduce importer memory
 use with `--batch-size 8` if needed.
 
-Search results preserve each supermarket's original listed price, source,
-price basis, unit, price scope and collection time. Similar names are candidates,
-not proof that two listings refer to the same sellable product. The endpoint does
-not choose one price across stores. When `quantity` and `unit` are supplied, it
-calculates a result only for an exact selling-unit match or an explicitly listed
-per-kilogram/per-liter basis. Unsupported or ambiguous combinations return a null
-`estimatedTotalVnd` and explain the reason in `priceCalculationStatus`. The
-snapshot is dated 2026-11-04 and must be refreshed separately before it can
-represent newer listings.
+After applying the `product_catalog_selling_quantities` migration, export and
+apply pricing metadata from the same normalized snapshots used by the importer.
+Run these commands from `apps/api` with the Makko Supabase configuration:
+
+```sh
+python scripts/normalize_catalog_selling_units.py export \
+  --input ../../tools/makko-normalized-20261105-v1/products_normalized.jsonl \
+  --input ../../tools/makko-normalized-lotte-aeon-v1/products_normalized.jsonl \
+  --output ../../tools/makko-selling-quantities-v1
+python scripts/normalize_catalog_selling_units.py apply \
+  --input ../../tools/makko-selling-quantities-v1/selling_quantities.jsonl \
+  --expected-host YOUR_PROJECT.supabase.co
+```
+
+This step keeps existing vectors and listed prices. Its report identifies each
+listing that needs review. `listed_unit` means one listing with an explicit
+quantity but no named container. Fixed packs require whole-pack multiples, while
+explicit prices per kg or liter can be prorated. Missing, conflicting, stale, or
+unsupported quantities leave `estimatedTotalVnd` null. The search response
+includes the reason in `priceCalculationStatus` when a quantity was requested.
 
 Run tests with `pytest`.
 

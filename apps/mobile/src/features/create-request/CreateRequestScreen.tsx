@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { BackHandler, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TextInputProps, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, TextInputProps, View } from 'react-native';
 import { Href, Redirect, Stack, useFocusEffect, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,12 +8,47 @@ import { fontFamilies, fontSizes, letterSpacing, lineHeights } from '@/theme/typ
 import { RequestItem, useCreateRequest } from './CreateRequestProvider';
 import { formatDeliveryAddress, isDeliveryAddressComplete } from './DeliveryAddressFields';
 import { AddressPicker } from '@/features/addresses/AddressPicker';
+import type { GoodsSuggestion, PurchaseOption } from './api';
+import { quoteForCurrentAmount } from './api';
+import { PurchaseFormatSheet } from './PurchaseFormatSheet';
 
 const money = (value: string | number) => `${Number(value || 0).toLocaleString('vi-VN')}đ`;
 const moneyInput = (value: string) => value ? Number(value).toLocaleString('vi-VN') : '';
 const units = ['kg', 'gram', 'lít', 'bó', 'quả', 'hộp', 'gói', 'chai', 'con'];
-function Action({ label, onPress, danger = false, disabled = false }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} style={[s.action, disabled && { opacity: 0.5 }]}><Text style={[s.actionText, danger && s.danger]}>{label}</Text></Pressable>;
+const catalogUnits: Record<string, string> = {
+  hop: 'hộp', goi: 'gói', chai: 'chai', lon: 'lon', bich: 'bịch', tui: 'túi', hu: 'hũ',
+  tuyp: 'tuýp', khay: 'khay', vi: 'vỉ', gio: 'giỏ', thung: 'thùng', loc: 'lốc',
+  bo: 'bộ', ly: 'ly', to: 'tô', binh: 'bình', can: 'can', xo: 'xô', qua: 'quả',
+  trai: 'trái', cai: 'cái', chiec: 'chiếc', con: 'con', mieng: 'miếng', vien: 'viên',
+  cuon: 'cuộn', doi: 'đôi', cay: 'cây', phan: 'phần', l: 'lít', kg: 'kg', g: 'g', ml: 'ml',
+};
+const catalogSources: Record<string, string> = {
+  bhx: 'Bách Hóa Xanh', coop: 'Co.op', emart: 'Emart Mall', lotte: 'LOTTE Mart', aeon: 'AEONESHOP',
+};
+
+function catalogPriceDetails(product: NonNullable<GoodsSuggestion['items'][number]['product']>) {
+  if (product.priceBasis === 'per_kg') return `Bán theo cân · ${money(product.priceVnd)}/kg`;
+  const unit = catalogUnits[product.sellingUnit ?? ''];
+  const quantity = product.quantityPerSellingUnit;
+  const contentUnit = product.quantityUnit;
+  const content = quantity != null && contentUnit
+    ? `${quantity.toLocaleString('vi-VN')} ${catalogUnits[contentUnit] ?? contentUnit}`
+    : null;
+  const per = unit ? `1 ${unit}` : 'đơn vị bán';
+  const size = content
+    ? (quantity === 1 && contentUnit === product.sellingUnit ? null : `${unit ? `1 ${unit}` : 'Mỗi đơn vị bán'} = ${content}`)
+    : product.packageSizeRaw;
+  return [`${money(product.priceVnd)} / ${per}`, size].filter(Boolean).join(' · ');
+}
+function packEstimateLabel(product: NonNullable<GoodsSuggestion['items'][number]['product']>) {
+  const weight = product.quantityPerSellingUnit?.toLocaleString('vi-VN');
+  return `Giá tham khảo theo cân, quy từ ${weight} g giá ${money(product.priceVnd)}. Lượng mua vẫn giữ theo yêu cầu.`;
+}
+
+function Action({ label, onPress, danger = false, disabled = false, compact = false, expanded }: {
+  label: string; onPress: () => void; danger?: boolean; disabled?: boolean; compact?: boolean; expanded?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled} accessibilityState={{ disabled, expanded }} style={[s.action, compact && s.compactAction, disabled && { opacity: 0.5 }]}><Text style={[s.actionText, compact && s.compactActionText, danger && s.danger]}>{label}</Text></Pressable>;
 }
 function Field({ label, ...props }: TextInputProps & { label: string }) {
   return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} placeholderTextColor={colors.mutedLight} {...props} style={[s.input, props.multiline && s.multiline, props.style]} /></View>;
@@ -26,11 +61,15 @@ function ReviewDetail({ label, value, last = false }: { label: string; value: st
 }
 export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
   const router = useRouter();
-  const { editId, editLoading, editError, reloadEdit, form, patch, reset, loadGoodsSuggestion, goodsSuggestion, suggestingGoods, addressLoading, addressError, reloadAddress, selectDeliveryAddress, publishRequest, publishing, requestLocked, publishedRequest } = useCreateRequest();
+  const { editId, editLoading, editError, reloadEdit, form, patch, reset, loadGoodsSuggestion, applyPurchaseOption, goodsSuggestion, goodsAmount, suggestingGoods, goodsSuggestionStatus, addressLoading, addressError, reloadAddress, selectDeliveryAddress, publishRequest, publishing, requestLocked, publishedRequest } = useCreateRequest();
+  const suggestedAmount = goodsSuggestion?.amount;
+  const combinedAmount = Number(goodsAmount) > 0 ? money(Number(goodsAmount) + Number(form.fee)) : 'Chưa xác định';
   const route = (page: string) => (editId ? `/edit/${editId}/${page}` : `/create/${page}`) as Href;
   const [item, setItem] = useState<RequestItem | null>(null);
   const [customUnit, setCustomUnit] = useState(false);
   const [addressOpen, setAddressOpen] = useState(false);
+  const [openOptionsId, setOpenOptionsId] = useState<string | null>(null);
+  const [pendingFormat, setPendingFormat] = useState<{ requested: RequestItem; option: PurchaseOption } | null>(null);
   const [error, setError] = useState('');
   const [modalError, setModalError] = useState('');
   const nextId = useRef(0);
@@ -46,6 +85,26 @@ export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
     return () => subscription.remove();
   }, [requestLocked]));
   function closeEditor() { setItem(null); }
+  function renderPurchaseFormat(requested: RequestItem, option: PurchaseOption) {
+    const { quantity, unit } = option.purchaseOption;
+    const label = catalogUnits[unit] ?? unit;
+    const keepQuote = quoteForCurrentAmount(option, requested);
+    return <PurchaseFormatSheet
+      item={requested.name}
+      currentAmount={`${requested.quantity} ${requested.unit}`}
+      newAmount={`${quantity.toLocaleString('vi-VN')} ${label}`}
+      listing={`${option.name} · ${catalogSources[option.source] ?? option.source}\n${catalogPriceDetails(option)}`}
+      keepTotal={keepQuote ? money(keepQuote.total) : null}
+      keepEstimateDetail={keepQuote?.estimatedFromPack ? packEstimateLabel(option) : undefined}
+      changeTotal={money(option.priceVnd)}
+      onClose={() => setPendingFormat(null)}
+      onConfirm={mode => {
+        applyPurchaseOption(requested, option, label, mode === 'keep');
+        setPendingFormat(null);
+        setOpenOptionsId(null);
+      }}
+    />;
+  }
   function goBack() {
     if (requestLocked) return;
     if (router.canGoBack()) router.back();
@@ -77,7 +136,7 @@ export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
     } else if (step === 2) {
       if (!isDeliveryAddressComplete(form)) { setError('Chọn tỉnh/thành, xã/phường và nhập số nhà, tên đường, số điện thoại liên hệ.'); return; }
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.time)) { setError('Nhập giờ giao theo định dạng HH:mm, ví dụ 18:00.'); return; }
-      if (!form.budget || Number(form.budget) <= 0) { setError('Nhập tiền mua hàng lớn hơn 0đ để chốt trước khi đăng.'); return; }
+      if (!goodsAmount || Number(goodsAmount) <= 0) { setError('Nhập tiền mua hàng lớn hơn 0đ để chốt trước khi đăng.'); return; }
       if (!form.fee || !Number.isFinite(Number(form.fee))) { setError('Vui lòng nhập phí đi chợ.'); return; }
       router.push(route('review'));
     } else if (step === 3) {
@@ -119,12 +178,72 @@ export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
         {!!addressError && <View><Text accessibilityRole="alert" style={s.error}>{addressError}</Text><Action label="Thử tải lại" onPress={reloadAddress} /></View>}
         {form.originalDeliverBy && <Text style={s.small}>Ngày nhận hiện tại: {new Date(form.originalDeliverBy).toLocaleDateString('vi-VN')}. Chọn bên dưới nếu muốn đổi ngày.</Text>}<Text style={s.label}>Ngày nhận</Text><View style={s.row}><Choice label="Hôm nay" selected={!form.originalDeliverBy && form.day === 'today'} onPress={() => patch({ day: 'today', originalDeliverBy: null })} /><Choice label="Ngày mai" selected={!form.originalDeliverBy && form.day === 'tomorrow'} onPress={() => patch({ day: 'tomorrow', originalDeliverBy: null })} /></View>
         <View style={s.row}><View style={s.flex}><Field label="Giao trước (HH:mm)" value={form.time} onChangeText={time => patch({ time })} placeholder="18:00" maxLength={5} keyboardType="numbers-and-punctuation" /></View><Image source={require('../../../assets/images/request-clock.png')} style={s.clock} /></View>
-        <Field label="Tiền mua hàng đã thỏa thuận (đ)" value={moneyInput(form.budget)} onChangeText={v => patch({ budget: v.replace(/\D/g, '').slice(0, 10) })} placeholder="Ví dụ: 150.000" keyboardType="number-pad" />
-        {suggestingGoods && <Text accessibilityLiveRegion="polite" style={s.small}>Đang tìm giá tham khảo…</Text>}
-        {!!goodsSuggestion && form.budget === goodsSuggestion && <Text style={s.small}>Giá tham khảo từ siêu thị. Bạn có thể sửa trước khi đăng.</Text>}
+        {!editId && <View style={[s.card, s.suggestion]}>
+          <Text style={s.bold}>Giá Makko gợi ý</Text>
+          {suggestingGoods && <View style={s.row} accessibilityState={{ busy: true }}>
+            <ActivityIndicator size="small" color={colors.statusGreen} />
+            <Text accessibilityLiveRegion="polite" style={s.small}>Đang tra giá từng món…</Text>
+          </View>}
+          {goodsSuggestion && <>
+            {goodsSuggestion.items.map(({ requested, total, product, purchaseOptions, estimatedFromPack, failed }) =>
+              <View key={requested.id} style={s.suggestionItem}>
+                <View style={s.reviewPriceRow}>
+                  <Text style={[s.bold, s.flex]}>{requested.name} · {requested.quantity} {requested.unit}</Text>
+                  {!!product && <Text style={s.bold}>{estimatedFromPack ? '≈ ' : ''}{money(total)}</Text>}
+                </View>
+                {product ? <>
+                  <Text style={s.small}>{product.name} · {catalogSources[product.source] ?? product.source}</Text>
+                  <Text style={s.small}>{estimatedFromPack ? packEstimateLabel(product) : catalogPriceDetails(product)}</Text>
+                </> : <Text style={s.small}>{failed ? 'Chưa tải được giá cho món này' : 'Chưa có giá khớp với loại hàng và quy cách'}</Text>}
+                {!failed && (!product || purchaseOptions.length > 0) && <>
+                  <Action
+                    label={openOptionsId === requested.id ? 'Ẩn quy cách khác' : 'Xem quy cách khác'}
+                    compact
+                    expanded={openOptionsId === requested.id}
+                    disabled={requestLocked}
+                    onPress={() => setOpenOptionsId(openOptionsId === requested.id ? null : requested.id)}
+                  />
+                  {openOptionsId === requested.id && <View style={s.purchaseOptions}>{purchaseOptions.length ? purchaseOptions.map((option, index) => {
+                    const { quantity, unit } = option.purchaseOption;
+                    const label = catalogUnits[unit] ?? unit;
+                    const disabled = requestLocked || suggestingGoods;
+                    return <Pressable
+                      key={`${option.source}:${option.sku}:${index}`}
+                      accessibilityRole="button"
+                      accessibilityHint="Mở cửa sổ đổi quy cách mua"
+                      accessibilityState={{ disabled }}
+                      disabled={disabled}
+                      onPress={() => setPendingFormat({ requested, option })}
+                      style={({ pressed }) => [s.purchaseOption, pressed && s.purchaseOptionPressed]}
+                    >
+                      <View style={s.purchaseOptionDetails}>
+                        <Text style={s.purchaseOptionName}>{option.name}</Text>
+                        <Text style={s.small}>{catalogSources[option.source] ?? option.source} · {money(option.priceVnd)} cho {quantity.toLocaleString('vi-VN')} {label}</Text>
+                      </View>
+                      <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={14} tintColor={colors.statusGreen} accessible={false} />
+                    </Pressable>;
+                  }) : <Text style={s.small}>Chưa tìm được quy cách bán khác có giá xác minh.</Text>}</View>}
+                </>}
+              </View>
+            )}
+            {!!suggestedAmount && <>
+              <View style={[s.reviewPriceRow, s.suggestionItem]} accessibilityLiveRegion="polite">
+                <Text style={[s.bold, s.flex]}>Tổng tiền hàng gợi ý</Text>
+                <Text style={s.bold}>{money(suggestedAmount)}</Text>
+              </View>
+              <Text style={s.small}>Để trống ô tiền mua hàng để dùng giá gợi ý, hoặc nhập số tiền bạn muốn chốt.</Text>
+            </>}
+          </>}
+          {goodsSuggestionStatus === 'missing' && <Text accessibilityLiveRegion="polite" style={s.small}>Chưa tính được giá cho cả giỏ. Bạn có thể tự nhập tiền mua hàng.</Text>}
+          {goodsSuggestionStatus === 'error' && <View style={s.row}>
+            <Text accessibilityLiveRegion="polite" style={[s.small, s.flex]}>Bạn có thể thử lại hoặc tự nhập tiền mua hàng.</Text>
+            <Action label="Thử lại" onPress={() => loadGoodsSuggestion(true)} />
+          </View>}
+        </View>}
+        <Field label="Tiền mua hàng (đ)" value={moneyInput(form.budget)} onChangeText={v => patch({ budget: v.replace(/\D/g, '').slice(0, 10) })} placeholder={suggestedAmount ? moneyInput(suggestedAmount) : undefined} keyboardType="number-pad" />
         <Text style={s.small}>Số tiền cho cả giỏ, chưa gồm phí đi chợ. Người nhận giữ phần tiết kiệm và chịu phần vượt khi mua đủ, đúng yêu cầu.</Text>
         <Field label="Phí đi chợ bạn đề nghị (đ)" value={moneyInput(form.fee)} onChangeText={v => patch({ fee: v.replace(/\D/g, '').slice(0, 10) })} keyboardType="number-pad" />
-        <View style={s.soft}><View style={s.sectionRow}><Text style={s.body}>Tổng tiền sẽ chốt</Text><Text style={s.totalText}>{form.budget ? money(Number(form.budget) + Number(form.fee)) : 'Chưa xác định'}</Text></View><Text style={s.small}>Gồm tiền mua hàng và phí đi chợ. Thiếu hoặc thay vật phẩm cần bạn đồng ý và điều chỉnh tiền.</Text></View>
+        <View style={s.soft}><View style={s.sectionRow}><Text style={s.body}>Tổng tiền sẽ chốt</Text><Text style={s.totalText}>{combinedAmount}</Text></View><Text style={s.small}>Gồm tiền mua hàng và phí đi chợ. Thiếu hoặc thay vật phẩm cần bạn đồng ý và điều chỉnh tiền.</Text></View>
         <Text style={s.label}>Thanh toán</Text><View style={s.row}><Choice label="Tiền mặt" selected={form.payment === 'cash'} onPress={() => patch({ payment: 'cash' })} /><Choice label="Chuyển khoản" selected={form.payment === 'bank_transfer'} onPress={() => patch({ payment: 'bank_transfer' })} /></View>
         <Field label="Lưu ý giao hàng · Không bắt buộc" value={form.deliveryNote} onChangeText={deliveryNote => patch({ deliveryNote })} multiline placeholder="Ví dụ: Gọi mình khi đến sảnh." maxLength={500} />
       </>}
@@ -143,14 +262,15 @@ export function CreateRequestScreen({ step }: { step: 1 | 2 | 3 | 4 }) {
           <ReviewDetail label="Thanh toán" value={form.payment === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'} last={!form.deliveryNote.trim()} />
           {!!form.deliveryNote.trim() && <ReviewDetail label="Lưu ý giao hàng" value={form.deliveryNote} last />}
         </View>
-        <View style={s.reviewPrices}><View style={s.reviewPriceRow}><Text style={[s.body, s.flex]}>Tiền hàng đã thỏa thuận</Text><Text style={s.bold}>{form.budget ? money(form.budget) : 'Chưa nhập'}</Text></View><View style={s.reviewPriceRow}><Text style={[s.body, s.flex]}>Phí đi chợ</Text><Text style={s.bold}>{money(form.fee)}</Text></View><Text style={s.small}>Tiền hàng cố định, tách riêng phí đi chợ. Mua đủ, đúng yêu cầu: người nhận giữ phần tiết kiệm và chịu phần vượt. Thiếu hoặc thay vật phẩm cần bạn đồng ý và điều chỉnh tiền.</Text></View>
+        <View style={s.reviewPrices}><View style={s.reviewPriceRow}><Text style={[s.body, s.flex]}>Tiền hàng đã thỏa thuận</Text><Text style={s.bold}>{goodsAmount ? money(goodsAmount) : 'Chưa nhập'}</Text></View><View style={s.reviewPriceRow}><Text style={[s.body, s.flex]}>Phí đi chợ</Text><Text style={s.bold}>{money(form.fee)}</Text></View><Text style={s.small}>Tiền hàng cố định, tách riêng phí đi chợ. Mua đủ, đúng yêu cầu: người nhận giữ phần tiết kiệm và chịu phần vượt. Thiếu hoặc thay vật phẩm cần bạn đồng ý và điều chỉnh tiền.</Text></View>
         <Text style={s.small}>Cần thay đổi thông tin? Quay lại bước trước.{editId ? '\nThay đổi chỉ được lưu khi đơn chưa có người nhận.' : ''}</Text>
       </>}
       {step === 4 && <View style={s.soft}><Text style={[s.body, s.center]}>Yêu cầu đã được lưu và đăng thành công. Bạn có thể theo dõi trong Đơn hàng.</Text></View>}
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     </ScrollView>
-    <View style={s.footer}>{step === 3 && <View style={s.reviewFooterTotal}><Text style={s.small}>Tổng thanh toán</Text><Text style={s.reviewTotal}>{form.budget ? money(Number(form.budget) + Number(form.fee)) : 'Chưa xác định'}</Text></View>}{step === 4 && <Action label="Xem đơn hàng" onPress={() => router.replace('/(tabs)/orders')} />}<Pressable accessibilityRole="button" onPress={proceed} disabled={publishing} accessibilityState={{ disabled: publishing, busy: publishing }} style={[s.primary, publishing && { opacity: 0.6 }]}><Text style={s.primaryText}>{step === 4 ? 'Tạo yêu cầu khác' : publishing ? editId ? 'Đang lưu…' : 'Đang đăng…' : step === 3 ? requestLocked ? 'Thử lại' : editId ? 'Lưu thay đổi' : 'Xác nhận & đăng yêu cầu' : 'Tiếp tục →'}</Text></Pressable><Text style={[s.small, s.footerHint]}>{step === 1 ? 'Tiếp theo: địa chỉ, thời gian và chi phí' : step === 2 ? 'Tiếp theo: kiểm tra thông tin' : step === 4 ? 'Đã đăng thành công' : 'Kiểm tra thông tin trước khi lưu'}</Text></View>
+    <View style={s.footer}>{step === 3 && <View style={s.reviewFooterTotal}><Text style={s.small}>Tổng thanh toán</Text><Text style={s.reviewTotal}>{combinedAmount}</Text></View>}{step === 4 && <Action label="Xem đơn hàng" onPress={() => router.replace('/(tabs)/orders')} />}<Pressable accessibilityRole="button" onPress={proceed} disabled={publishing} accessibilityState={{ disabled: publishing, busy: publishing }} style={[s.primary, publishing && { opacity: 0.6 }]}><Text style={s.primaryText}>{step === 4 ? 'Tạo yêu cầu khác' : publishing ? editId ? 'Đang lưu…' : 'Đang đăng…' : step === 3 ? requestLocked ? 'Thử lại' : editId ? 'Lưu thay đổi' : 'Xác nhận & đăng yêu cầu' : 'Tiếp tục →'}</Text></Pressable><Text style={[s.small, s.footerHint]}>{step === 1 ? 'Tiếp theo: địa chỉ, thời gian và chi phí' : step === 2 ? 'Tiếp theo: kiểm tra thông tin' : step === 4 ? 'Đã đăng thành công' : 'Kiểm tra thông tin trước khi lưu'}</Text></View>
   </KeyboardAvoidingView>
+  {pendingFormat && renderPurchaseFormat(pendingFormat.requested, pendingFormat.option)}
   <Modal visible={!!item} transparent animationType="slide" onRequestClose={closeEditor}><View style={s.overlay}><SafeAreaView style={s.modalSafe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.modal}>
     <View style={s.sectionRow}><Text style={s.bold}>Thông tin vật phẩm</Text><Action label="Đóng" onPress={closeEditor} /></View>
     {item ? <><Field label="Tên vật phẩm" value={item.name} onChangeText={name => setItem({ ...item, name })} maxLength={160} placeholder="Ví dụ: Thịt heo nạc vai" /><Field label="Số lượng" value={item.quantity} onChangeText={quantity => setItem({ ...item, quantity })} keyboardType="decimal-pad" /><Text style={s.label}>Đơn vị</Text><View style={s.wrap}>{units.map(unit => <Choice key={unit} label={unit} selected={!customUnit && item.unit === unit} onPress={() => { setCustomUnit(false); setItem({ ...item, unit }); }} />)}<Choice label="Khác" selected={customUnit} onPress={() => { setCustomUnit(true); if (!customUnit) setItem({ ...item, unit: '' }); }} /></View>{customUnit && <Field label="Đơn vị tự nhập" value={item.unit} onChangeText={unit => setItem({ ...item, unit })} placeholder="Ví dụ: nải, lon, mớ…" maxLength={30} />}<Field label="Dặn người mua · Không bắt buộc" value={item.note} onChangeText={note => setItem({ ...item, note })} multiline maxLength={500} /><View style={s.row}><Switch accessibilityLabel="Cho phép đề xuất loại tương tự" value={item.allowSubstitution} onValueChange={allowSubstitution => setItem({ ...item, allowSubstitution })} /><Text style={[s.body, s.flex]}>Có thể đề xuất loại tương tự nếu hết hàng (cần bạn xác nhận)</Text></View></> : null}
@@ -182,6 +302,15 @@ const s = StyleSheet.create({
   reviewValue: { fontFamily: fontFamilies.body, fontSize: fontSizes.bodySmall, lineHeight: lineHeights.body, color: colors.forest },
   reviewPrices: { backgroundColor: colors.cream, padding: 15, borderRadius: 15, marginVertical: 18, gap: 10 },
   reviewPriceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
+  suggestion: { gap: 9 },
+  suggestionItem: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 9, gap: 4 },
+  purchaseOptions: { marginLeft: 10, gap: 8 },
+  purchaseOption: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 10, backgroundColor: colors.chip },
+  purchaseOptionPressed: { borderColor: colors.forest, backgroundColor: colors.requestMeta },
+  purchaseOptionDetails: { flex: 1, gap: 3 },
+  purchaseOptionName: { fontFamily: fontFamilies.body, fontSize: fontSizes.caption, lineHeight: lineHeights.caption, color: colors.forest },
+  compactAction: { alignSelf: 'flex-start', paddingHorizontal: 0 },
+  compactActionText: { fontSize: fontSizes.caption, lineHeight: lineHeights.caption },
   reviewFooterTotal: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 5 },
   reviewTotal: { fontFamily: fontFamilies.bodyBold, fontSize: fontSizes.sectionTitle, lineHeight: lineHeights.sectionTitle, color: colors.forest },
   reviewActiveSegment: { backgroundColor: colors.orange },

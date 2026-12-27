@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = Field(default='gemini-3.1-flash-lite', pattern=r'^[a-zA-Z0-9._-]+$')
     product_embedding_model: str = Field(default='BAAI/bge-m3', min_length=1, max_length=200)
+    product_price_suggestions_enabled: bool = False
     api_cors_origins: list[str] = Field(default_factory=list)
 
 
