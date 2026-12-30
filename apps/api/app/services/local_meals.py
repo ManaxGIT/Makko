@@ -1,3 +1,4 @@
+from random import Random
 from types import SimpleNamespace
 
 from app.schemas.meals import LocalMealPreview, LocalMealSuggestions
@@ -27,5 +28,5 @@ class LocalMealService:
         except ValueError as error:
             raise InvalidPantry(str(error)) from error
         vector = meal_e5.encode_texts(*self.encoder, [meal_e5.query_text(preferences, pantry)])[0]
-        result = meal_e5.present_suggestions(self.recipes, self.vectors @ vector, preferences, pantry)
+        result = meal_e5.present_suggestions(self.recipes, self.vectors @ vector, preferences, pantry, rng=Random())
         return LocalMealSuggestions.model_validate(result)

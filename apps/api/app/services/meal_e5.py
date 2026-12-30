@@ -1,10 +1,13 @@
 """Local E5 encoding, recipe ranking and presentation shared by FastAPI and the CLI."""
 
+from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import file_digest, sha256
+from heapq import nsmallest
 import json
 import math
 from pathlib import Path
+from random import Random
 import re
 import sys
 import unicodedata
@@ -17,6 +20,8 @@ MODEL_ID = 'intfloat/multilingual-e5-small'
 MODEL_REVISION = '614241f622f53c4eeff9890bdc4f31cfecc418b3'
 INDEX_VERSION = 1
 DIMENSIONS = 384
+SUGGESTION_POOL_SIZE = 40
+SUGGESTION_COSINE_WINDOW = 0.025
 
 ALIASES = {
     'trứng': 'trung_ga', 'đậu phụ': 'dau_hu', 'đậu hũ': 'dau_hu',
@@ -25,7 +30,9 @@ ALIASES = {
     'khóm': 'dua', 'thơm': 'dua', 'ngô ngọt': 'bap_my',
 }
 BASIC = {'muoi', 'duong', 'dau_an', 'nuoc_mam', 'tieu', 'tieu_xay'}
-CUISINES = ('Việt', 'Hàn')
+WESTERN_CUISINES = {'Anh', 'Ba Lan', 'Bồ Đào Nha', 'Canada', 'Đức', 'Hy Lạp', 'Mỹ',
+                    'Pháp', 'Tây Ban Nha', 'Thụy Điển', 'Ý'}
+CUISINES = {'Việt', 'Hàn', *WESTERN_CUISINES}
 FLAVORS = ('chua ngọt', 'mặn ngọt', 'chua cay', 'mặn', 'ngọt', 'chua', 'cay')
 TECHNIQUES = {
     'nấu canh': 'nấu canh', 'canh': 'nấu canh', 'nấu chè': 'nấu chè', 'chè': 'nấu chè',
@@ -34,6 +41,33 @@ TECHNIQUES = {
                                'cuốn', 'nấu', 'hầm', 'nướng', 'ngâm', 'luộc')},
 }
 WET = {'nấu canh', 'nấu lẩu'}
+DRY = {'chiên', 'áp chảo', 'xào', 'trộn', 'cuốn', 'hấp', 'nướng'}
+MEAL_PROFILES = {
+    'sáng': ('bữa sáng', 'ăn sáng', 'sáng', 'breakfast'),
+    'trưa': ('bữa trưa', 'ăn trưa', 'trưa', 'lunch'),
+    'tối': ('bữa tối', 'ăn tối', 'tối', 'dinner'),
+    'phụ': ('bữa phụ', 'bữa xế', 'ăn xế', 'ăn nhẹ', 'ăn vặt', 'snack'),
+}
+MEAL_DISHES = {
+    'sáng': {'cháo', 'bánh mì', 'bún nước', 'xôi', 'trứng'},
+    'trưa': {'cơm', 'mì khô', 'bún nước'},
+    'tối': {'canh', 'lẩu', 'món kho', 'món nướng'},
+    'phụ': {'món nhẹ', 'tráng miệng', 'salad', 'đồ uống'},
+}
+LIGHT_DISHES = {'món nhẹ', 'tráng miệng', 'đồ uống'}
+MEAL_QUERY_CONTEXT = {
+    'sáng': 'món ăn sáng đủ bữa',
+    'trưa': 'món chính cho bữa trưa',
+    'tối': 'món chính cho bữa tối gia đình',
+    'phụ': 'món ăn nhẹ cho bữa phụ',
+}
+NONSPICY = re.compile(r'\b(?:khong (?:an |thich |muon |dung )?|kieng |tranh )cay\b')
+NONSPICY_TEXT = re.compile(r'\b(?:kh[oô]ng (?:[aă]n |th[ií]ch |mu[oố]n |d[uù]ng )?|ki[eê]ng |tr[aá]nh )cay\b', re.I)
+SPICY_NAMES = ('ớt bột', 'ớt hiểm', 'ớt cay', 'sa tế', 'tương ớt', 'chili powder',
+               'hot pepper', 'gochujang', '고춧가루', '청양고추', '고추장')
+SEASONING_NAMES = ('muối', 'đường', 'tiêu', 'bột ngọt', 'hạt nêm', 'dầu ăn', 'dầu mè',
+                   'nước mắm', 'nước tương', 'xì dầu', 'giấm', 'tỏi', 'hành tím',
+                   'ớt bột', 'tương ớt', 'salt', 'sugar', 'pepper', 'soy sauce', 'fish sauce')
 WEIGHT_OR_VOLUME = {'g': ('mass', 1), 'kg': ('mass', 1000), 'ml': ('volume', 1), 'l': ('volume', 1000)}
 AVOID_GROUPS = (
     ('tôm', 'tép', 'mắm ruốc', 'shrimp', 'shrimps', 'prawn', 'prawns',
@@ -166,12 +200,41 @@ def tags(style, vocabulary):
                                              for other in found)}
 
 
+@dataclass(frozen=True)
+class StylePreferences:
+    cuisines: set[str]
+    techniques: set[str]
+    flavors: set[str]
+    textures: set[str]
+    exploratory: bool
+    simple: bool
+    nonspicy: bool
+
+
 def preferences(args):
     style = normalize(args.style)
+    avoided = [normalize(term) for term in re.split(r'[,;\n]+', args.avoid)]
+    nonspicy = bool(NONSPICY.search(style) or any(term == 'cay' or NONSPICY.search(term) for term in avoided))
+    style = NONSPICY.sub('', style)
     techniques = {TECHNIQUES[t] for t in tags(style, TECHNIQUES)}
-    if has_phrase(style, 'có nước') or has_phrase(style, 'món nước'):
-        techniques.update(WET)
-    return tags(style, CUISINES), techniques, tags(style, FLAVORS)
+    cuisines = tags(style, CUISINES)
+    western_style = style.replace('tay ban nha', '')
+    if style == 'tay' or any(has_phrase(western_style, p) for p in ('món Tây', 'kiểu Tây', 'ẩm thực Tây', 'vị Tây')):
+        cuisines.update(WESTERN_CUISINES)
+    if style == 'thai' or any(has_phrase(style, p) for p in ('món Thái', 'kiểu Thái', 'vị Thái', 'Thái Lan', 'lẩu Thái')):
+        cuisines.add('Thái')
+    textures = set()
+    if any(has_phrase(style, label) for label in ('nhiều nước', 'có nước', 'món nước')):
+        textures.add('nước')
+    if has_phrase(style, 'món khô'):
+        textures.add('khô')
+    flavors = tags(style, FLAVORS)
+    if nonspicy:
+        flavors = {flavor for flavor in flavors if not has_phrase(normalize(flavor), 'cay')}
+    return StylePreferences(cuisines, techniques, flavors, textures,
+                            any(has_phrase(style, p) for p in ('thử món mới', 'thử món lạ', 'đổi vị')),
+                            any(has_phrase(style, p) for p in ('đơn giản', 'ít nguyên liệu', 'ít bước', 'dễ nấu')),
+                            nonspicy)
 
 
 def pantry_items(value, aliases):
@@ -288,6 +351,86 @@ def technique_family(recipe):
     return TECHNIQUE_FAMILIES.get(technique, technique)
 
 
+def display_title(recipe):
+    return (recipe.get('display_review') or {}).get('title', recipe['title'])
+
+
+def dish_kind(recipe):
+    return classify_dish(display_title(recipe), recipe.get('technique'), meal_type(recipe))
+
+
+@lru_cache(maxsize=16384)
+def classify_dish(title, technique, course):
+    original_title = title.casefold()
+    title = normalize(original_title)
+    if title in {'com me', 'banh pho', 'mi soi'} or re.match(r'^(?:nuoc mau|nuoc dung|noodles for soup|chili oil)\b', title):
+        return 'thành phần'
+    if re.match(r'^(?:sinh to|nuoc ep|tra |ca phe|smoothie|sua chua uong|sua dau nanh)\b', title):
+        return 'đồ uống'
+    if course == 'dessert':
+        return 'tráng miệng'
+    if title.startswith(('gio chao quay', 'banh quy ')):
+        return 'món nhẹ'
+    if re.search(r'\b(?:cháo|porridge|congee)\b', original_title):
+        return 'cháo'
+    if any(has_phrase(title, term) for term in ('bánh mì', 'bánh mỳ', 'sandwich', 'toast')):
+        return 'bánh mì'
+    if has_phrase(title, 'xôi'):
+        return 'xôi'
+    if technique == 'nấu lẩu' or title.startswith('lau '):
+        return 'lẩu'
+    if re.search(r'\bphở\b', original_title) or any(
+        has_phrase(title, term) for term in ('bún bò', 'bún riêu', 'bún măng', 'hủ tiếu', 'bánh canh', 'udon')
+    ):
+        if technique not in DRY and not any(has_phrase(title, term) for term in ('khô', 'xào', 'cuốn', 'chiên', 'trộn')):
+            return 'bún nước'
+    # Match “canh” in the original title so “cánh gà” and “cháy cạnh” stay out of soup.
+    if technique == 'nấu canh' or re.search(r'\b(?:canh|súp|soup)\b|찌개', original_title):
+        return 'canh'
+    if re.search(r'\bcơm\b', original_title) and not has_phrase(title, 'nồi cơm điện'):
+        return 'cơm'
+    if any(has_phrase(title, term) for term in ('bún', 'mì', 'miến', 'pasta', 'spaghetti')):
+        return 'mì khô'
+    if any(has_phrase(title, term) for term in ('salad', 'gỏi')):
+        return 'salad'
+    if re.match(r'^(?:trứng|omelette)\b', original_title):
+        return 'trứng'
+    if any(has_phrase(title, term) for term in ('sữa chua', 'pancake', 'snack', 'bánh quy', 'bánh cupcake', 'trái cây')):
+        return 'món nhẹ'
+    if technique in {'kho', 'rim', 'hầm'}:
+        return 'món kho'
+    if technique == 'nướng':
+        return 'món nướng'
+    return None
+
+
+def dish_texture(recipe, kind):
+    if kind in {'cháo', 'canh', 'lẩu', 'bún nước'}:
+        return 'nước'
+    if kind in {'bánh mì', 'xôi', 'cơm', 'mì khô', 'salad', 'món nướng'} or recipe.get('technique') in DRY:
+        return 'khô'
+    return None
+
+
+def meal_profile(value):
+    meal = normalize(value)
+    return next((profile for profile, names in MEAL_PROFILES.items()
+                 if any(has_phrase(meal, name) for name in names)), None)
+
+
+def is_spicy(recipe):
+    title = NONSPICY_TEXT.sub('', display_title(recipe).casefold())
+    if has_phrase(normalize(recipe.get('flavor') or ''), 'cay') or re.search(r'\bcay\b', title):
+        return True
+    for source in (recipe, recipe.get('display_review') or {}):
+        for item in source.get('ingredients', ()):
+            name = normalize(item['name'])
+            if name == 'ot' or any(has_phrase(name, term) for term in ('ớt', *SPICY_NAMES)):
+                if not has_phrase(name, 'ớt chuông'):
+                    return True
+    return False
+
+
 def main_ingredients(recipe):
     items = [i for i in recipe['ingredients'] if i['role'] != 'optional' and i['id'] not in BASIC
              and not ingredient_heading(i) and i['id'] != 'nuoc']
@@ -295,22 +438,49 @@ def main_ingredients(recipe):
     return set(main or [i['id'] for i in items[:3]])
 
 
-def select(recipes, similarities, args, pantry):
-    cuisine, techniques, flavors = preferences(args)
-    avoid = avoid_phrases(re.split(r'[,;\n]+', args.avoid))
+def select(recipes, similarities, args, pantry, *, rng: Random | None = None):
+    style = preferences(args)
+    meal = meal_profile(getattr(args, 'meal', ''))
+    avoid = avoid_phrases(term for term in re.split(r'[,;\n]+', args.avoid)
+                         if normalize(term) != 'cay' and not NONSPICY.fullmatch(normalize(term)))
     technique_aliases = {normalize(name): normalize(label) for name, label in TECHNIQUES.items()}
     require = {technique_aliases.get(name, name) for term in args.require_technique.split(',')
                if (name := normalize(term))}
-    allowed = [i for i, r in enumerate(recipes)
-               if r.get('catalog_status') != 'search_only' and compatible(r, cuisine, avoid, require)]
-
     def family(i):
         return recipes[i].get('recipe_family') or normalize(recipes[i]['title'])
 
     def title(i):
-        recipe = recipes[i]
-        return normalize((recipe.get('display_review') or {}).get('title', recipe['title']))
+        return normalize(display_title(recipes[i]))
 
+    previous_ids = set(getattr(args, 'previous_recipe_ids', ()))
+    previous = [i for i, recipe in enumerate(recipes) if recipe['recipe_id'] in previous_ids] if previous_ids else []
+    previous_families = {family(i) for i in previous}
+    previous_titles = {title(i) for i in previous}
+    allowed = [i for i, r in enumerate(recipes)
+               if r.get('catalog_status') != 'search_only'
+               and compatible(r, style.cuisines, avoid, require)
+               and (not style.nonspicy or not is_spicy(r))
+               and (not previous or (family(i) not in previous_families and title(i) not in previous_titles))]
+
+    @lru_cache(maxsize=None)
+    def kind(i):
+        return dish_kind(recipes[i])
+
+    previous_kinds = {kind(i) for i in previous if kind(i) is not None}
+
+    def texture_penalty(i):
+        if not style.textures:
+            return 0
+        texture = dish_texture(recipes[i], kind(i))
+        if texture in style.textures:
+            return 0
+        return 1 if texture is None else 2
+
+    @lru_cache(maxsize=None)
+    def main(i):
+        return main_ingredients(recipes[i])
+
+    @lru_cache(maxsize=None)
     def hits(i):
         return len({key for item in recipes[i]['ingredients']
                     if item['role'] != 'optional' and item['id'] not in BASIC
@@ -318,55 +488,122 @@ def select(recipes, similarities, args, pantry):
 
     def fit(i):
         recipe = recipes[i]
-        return (recipe.get('technique') in techniques, recipe.get('flavor') in flavors)
+        return (recipe.get('technique') in style.techniques, recipe.get('flavor') in style.flavors)
 
-    def rank(i):
-        course_penalty = (meal_type(recipes[i]) == 'dessert' and bool(techniques - {'nấu chè', 'chiên'})
-                          and 'ngọt' not in flavors)
-        return (course_penalty, -sum(fit(i)), -hits(i), -similarities[i], recipes[i]['recipe_id'])
+    wants_sweet = 'ngọt' in style.flavors or 'nấu chè' in style.techniques
 
-    best, used_families, used_titles = [], set(), set()
-    for i in sorted(allowed, key=rank):
-        name = title(i)
-        if family(i) not in used_families and name not in used_titles:
-            best.append(i)
-            used_families.add(family(i))
-            used_titles.add(name)
-            if len(best) == 2:
-                break
-    if len(best) < 2:
-        return [('đúng ý', recipes[i], None) for i in best], len(allowed)
+    def course_penalty(i):
+        return (kind(i) == 'thành phần' or (not wants_sweet and meal != 'phụ' and kind(i) in LIGHT_DISHES
+                and (meal is not None or (kind(i) == 'tráng miệng' and bool(style.techniques - {'chiên'})))))
 
-    course = 'dessert' if ('ngọt' in flavors or all(meal_type(recipes[i]) == 'dessert' for i in best)) else 'savory'
-    anchor_items = [main_ingredients(recipes[i]) for i in best]
-    alternatives = []
-    for i in allowed:
+    def meal_penalty(i):
+        return bool(meal and kind(i) not in MEAL_DISHES[meal])
+
+    def needs_translation(i):
+        recipe = recipes[i]
+        return (recipe.get('steps_language') not in (None, 'vi')
+                and 'steps' not in (recipe.get('display_review') or {}))
+
+    def pick(candidates, rank_key, tier):
+        if rng is None:
+            return min(candidates, key=rank_key)
+        shortlist = nsmallest(SUGGESTION_POOL_SIZE, candidates, key=rank_key)
+        best_tier = tier(shortlist[0])
+        close = [i for i in shortlist if tier(i) == best_tier]
+        best_similarity = max(float(similarities[i]) for i in close)
+        families, titles = set(), set()
+        pool, weights = [], []
+        for position, i in enumerate(close, 1):
+            gap = best_similarity - float(similarities[i])
+            recipe_family, name = family(i), title(i)
+            if gap > SUGGESTION_COSINE_WINDOW or recipe_family in families or name in titles:
+                continue
+            families.add(recipe_family)
+            titles.add(name)
+            pool.append(i)
+            # Favor semantic relevance and the existing ranked order inside the same tier.
+            weights.append(math.exp(-gap / SUGGESTION_COSINE_WINDOW) / math.sqrt(position))
+        return rng.choices(pool, weights=weights, k=1)[0]
+
+    @lru_cache(maxsize=None)
+    def effort(i):
+        if not style.simple:
+            return (0, 0)
+        recipe = recipes[i]
+        display = recipe.get('display_review') or {}
+        steps = display.get('steps', recipe.get('steps', []))
+        ingredients = {item['id'] for item in display.get('ingredients', recipe['ingredients'])
+                       if item['role'] not in {'optional', 'seasoning', 'garnish'}
+                       and item['id'] not in BASIC | {'nuoc'} and not ingredient_heading(item)
+                       and (item['role'] == 'main' or not any(has_phrase(normalize(item['name']), name)
+                                                             for name in SEASONING_NAMES))}
+        return (len(ingredients) or float('inf'), len(steps) or float('inf'))
+
+    def different(i, j):
+        kind_i, kind_j = kind(i), kind(j)
+        method_i, method_j = technique_family(recipes[i]), technique_family(recipes[j])
+        source_i, source_j = main(i), main(j)
+        union = source_i | source_j
+        return (bool(kind_i and kind_j and kind_i != kind_j),
+                bool(method_i and method_j and method_i != method_j),
+                bool(source_i and source_j and len(source_i & source_j) * 2 < len(union)))
+
+    def match_fit(i):
+        return (course_penalty(i), texture_penalty(i), -sum(fit(i)), -hits(i))
+
+    def match_tier(i):
+        # Lunch and dinner can rotate between equally relevant savory dishes.
+        return (*match_fit(i), effort(i), needs_translation(i),
+                meal in {'sáng', 'phụ'} and meal_penalty(i))
+
+    def second_tier(i, anchor):
+        different_kind, different_method, _ = different(i, anchor)
+        return (*match_tier(i), different_kind or different_method)
+
+    def rank(i, anchor=None):
+        dish_change, method_change, ingredient_change = different(i, anchor) if anchor is not None else (False,) * 3
+        return (*match_fit(i), meal_penalty(i),
+                effort(i), -dish_change, kind(i) in previous_kinds, needs_translation(i),
+                -(method_change + ingredient_change),
+                -similarities[i], recipes[i]['recipe_id'])
+
+    if not allowed:
+        return [], 0
+    first = pick(allowed, rank, match_tier)
+    distinct = [i for i in allowed if family(i) != family(first) and title(i) != title(first)]
+    if not distinct:
+        return [('đúng ý', recipes[first], None)], len(allowed)
+    second = pick(distinct, lambda i: rank(i, first), lambda i: second_tier(i, first))
+    best = (first, second)
+
+    course = 'dessert' if (wants_sweet or all(meal_type(recipes[i]) == 'dessert' for i in best)) else 'savory'
+    alternatives = {}
+    for i in distinct:
         candidate = recipes[i]
-        if (family(i) in used_families or title(i) in used_titles
-                or meal_type(candidate) != course):
+        if (family(i) == family(second) or title(i) == title(second)
+                or ((meal != 'phụ' or wants_sweet) and meal_type(candidate) != course)):
             continue
-        methods, compositions, flavor_changes = [], [], 0
-        signature = main_ingredients(candidate)
-        for j, anchor in zip(best, anchor_items, strict=True):
-            other = recipes[j]
-            method, other_method = technique_family(candidate), technique_family(other)
-            methods.append(bool(method and other_method and method != other_method))
-            flavor = candidate.get('flavor')
-            flavor_changes += bool(flavor and other.get('flavor') and flavor != other['flavor'])
-            both = signature | anchor
-            compositions.append(bool(signature and anchor and len(signature & anchor) * 2 < len(both)))
+        kinds, methods, compositions = zip(*(different(i, j) for j in best), strict=True)
         if not all(method or items for method, items in zip(methods, compositions, strict=True)):
             continue
-        needs_translation = (candidate.get('steps_language') not in (None, 'vi')
-                             and 'steps' not in (candidate.get('display_review') or {}))
-        cuisine_from_source = bool(cuisine and not candidate.get('cuisine'))
-        novelty = (cuisine_from_source, needs_translation, -all(methods), -hits(i),
-                   -(sum(methods) + flavor_changes), -sum(compositions), -similarities[i], candidate['recipe_id'])
-        alternatives.append((novelty, i, all(methods), all(compositions)))
+        cuisine_from_source = bool(style.cuisines and not candidate.get('cuisine'))
+        fit_tier = (course_penalty(i), texture_penalty(i), cuisine_from_source)
+        change = (-sum(kinds), -sum(compositions), -sum(methods)) if style.exploratory else (-sum(kinds), -all(methods))
+        novelty = (*fit_tier, meal_penalty(i),
+                   needs_translation(i), effort(i), change, kind(i) in previous_kinds, -hits(i),
+                   -similarities[i], candidate['recipe_id'])
+        tier = (*fit_tier, meal in {'sáng', 'phụ'} and meal_penalty(i), needs_translation(i),
+                effort(i), hits(i), change if style.exploratory else ())
+        alternatives[i] = (novelty, tier, all(methods), all(compositions))
+
+    if not alternatives and rng is not None and len(distinct) > 1:
+        # A rotated pair can leave no valid third dish. Try the original rank before returning fewer.
+        return select(recipes, similarities, args, pantry)
 
     result = [('đúng ý', recipes[i], None) for i in best]
     if alternatives:
-        _, i, different_methods, different_ingredients = min(alternatives)
+        i = pick(alternatives, lambda i: alternatives[i][0], lambda i: alternatives[i][1])
+        _, _, different_methods, different_ingredients = alternatives[i]
         recipe = recipes[i]
         if different_methods:
             reason = 'Đổi cách nấu so với cả hai món đầu.'
@@ -508,15 +745,20 @@ def ingredient_aliases(recipes):
 
 
 def query_text(args, pantry):
-    description = args.style.strip() or (f'món ăn dùng {args.ingredients}' if pantry
-                                         else args.meal.strip() or 'món chính cho bữa ăn gia đình')
-    return 'query: ' + description
+    meal = args.meal.strip()
+    style = NONSPICY_TEXT.sub('', args.style).strip(' ,;.')
+    ingredients = f'món ăn dùng nguyên liệu {args.ingredients.strip()}' if pantry else ''
+    context = MEAL_QUERY_CONTEXT.get(meal_profile(meal))
+    parts = [part for part in (meal, style, ingredients, context) if part]
+    return 'query: ' + ('. '.join(parts) or 'món chính cho bữa ăn gia đình')
 
 
-def present_suggestions(recipes, similarities, args, pantry):
-    suggestions, considered = select(recipes, similarities, args, pantry)
+def present_suggestions(recipes, similarities, args, pantry, *, rng: Random | None = None):
+    suggestions, considered = select(recipes, similarities, args, pantry, rng=rng)
     result = [present(role, recipe, reason, pantry, args.people) for role, recipe, reason in suggestions]
     notes = [] if len(result) == 3 else ['Kho chưa có đủ lựa chọn phù hợp hoặc đủ khác biệt.']
+    if len(result) < 3 and getattr(args, 'previous_recipe_ids', ()):
+        notes.append('Đã loại các món vừa xem và những món cùng nhóm.')
     if args.avoid.strip():
         notes.append('Bộ lọc kiểm tra thành phần ghi trong công thức và bỏ một số gia vị trộn sẵn thiếu thành phần. '
                      'Hãy đối chiếu nhãn sản phẩm trước khi mua.')

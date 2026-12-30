@@ -45,9 +45,9 @@ export type E5MealSuggestion = RecipeDisplay & {
 
 export const mealE5InternalEnabled = process.env.EXPO_PUBLIC_MEAL_E5_INTERNAL_ENABLED === 'true';
 
-export function suggestE5Meals(preferences: E5MealPreferences, userId: string) {
+export function suggestE5Meals(preferences: E5MealPreferences, userId: string, previousRecipeIds: string[] = []) {
   return apiPost<{ suggestions: E5MealSuggestion[]; notes: string[] }>(
-    '/api/v1/meals/e5-suggestions', preferences, userId,
+    '/api/v1/meals/e5-suggestions', previousRecipeIds.length ? { ...preferences, previousRecipeIds } : preferences, userId,
   );
 }
 

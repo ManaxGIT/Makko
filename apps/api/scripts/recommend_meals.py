@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from random import Random
 import sys
 from tempfile import NamedTemporaryFile
 
@@ -54,7 +55,7 @@ def recommend(args, recipes, catalog_hash):
     vectors = checked_vectors(args, recipes, catalog_hash)
     pantry = pantry_items(args.ingredients, ingredient_aliases(recipes))
     vector = encode(args.model_dir, [query_text(args, pantry)])[0]
-    result = present_suggestions(recipes, vectors @ vector, args, pantry)
+    result = present_suggestions(recipes, vectors @ vector, args, pantry, rng=Random(args.seed))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
@@ -94,6 +95,9 @@ def main():
     predict.add_argument('--people', type=positive_integer)
     predict.add_argument('--avoid', default='', help='Các nguyên liệu cần tránh, ngăn cách bằng dấu phẩy')
     predict.add_argument('--require-technique', default='', help='Cách nấu bắt buộc cho cả ba món')
+    predict.add_argument('--previous-recipe-id', dest='previous_recipe_ids', action='append', default=[],
+                         help='Bỏ món đã xem và các món cùng nhóm. Có thể truyền nhiều lần.')
+    predict.add_argument('--seed', type=int, help='Tái lập cách luân phiên món cho cùng đầu vào.')
     discover = sub.add_parser('search', help='Tìm bản ghi và xem tình trạng rà soát')
     discover.add_argument('--query', required=True)
     discover.add_argument('--limit', type=positive_integer, default=10)
