@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
@@ -47,3 +47,56 @@ class MealSuggestions(ApiModel):
         if len(titles) != len(set(titles)):
             raise ValueError('Suggestions must have different titles')
         return self
+
+
+class LocalMealPreview(ApiModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra='forbid')
+    meal: str = Field(default='', max_length=60)
+    people: int | None = Field(default=None, ge=1, le=20)
+    avoid: str = Field(default='', max_length=1000)
+    pantry: str = Field(default='', max_length=1000)
+    style: str = Field(default='', max_length=1000)
+    require_technique: str = Field(default='', max_length=120)
+
+    @property
+    def ingredients(self) -> str:
+        return self.pantry
+
+
+class LocalMealIngredient(ApiModel):
+    name: str
+    quantity: float | None
+    unit: str | None
+    role: str
+    quantity_max: float | None = None
+    quantity_note: str | None = None
+    quantity_evidence: str | None = None
+    reason: str | None = None
+
+
+class LocalMealSuggestion(ApiModel):
+    recipe_id: str
+    title: str
+    role: Literal['đúng ý', 'thử điều mới']
+    reason: str | None
+    servings: int | None
+    servings_range: list[int] | None = None
+    cooking_minutes: int | None
+    ingredients: list[LocalMealIngredient]
+    shopping: list[LocalMealIngredient]
+    check_at_home: list[LocalMealIngredient]
+    steps: list[str]
+    source: str | None
+    notes: list[str]
+    catalog_status: str | None = None
+    steps_language: str | None = None
+    reuse_status: str | None = None
+    review_note: str | None = None
+    review_evidence: str | None = None
+
+
+class LocalMealSuggestions(ApiModel):
+    indexed_count: int
+    candidate_count: int
+    suggestions: list[LocalMealSuggestion] = Field(max_length=3)
+    notes: list[str]

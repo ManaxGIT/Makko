@@ -1,19 +1,32 @@
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+import logging
 
 import httpx
+from anyio import CapacityLimiter, to_thread
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import router
+from app.api.v1.endpoints.meals import e5_router, local_router
 from app.core.config import get_settings
 from app.repositories.supabase import SupabaseError
+from app.services.local_meals import LocalMealService
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    if settings.meal_e5_preview_enabled or settings.meal_e5_internal_enabled:
+        app.state.local_meal_limiter = CapacityLimiter(1)
+        try:
+            app.state.local_meals = await to_thread.run_sync(LocalMealService)
+        except (ImportError, KeyError, OSError, RuntimeError, ValueError):
+            logger.exception('Could not initialize the local E5 meal preview')
+            app.state.local_meals = None
     async with httpx.AsyncClient(
         base_url=str(settings.supabase_url).rstrip("/"), timeout=10
     ) as client:
@@ -31,6 +44,10 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 app.include_router(router)
+if settings.meal_e5_preview_enabled:
+    app.include_router(local_router, prefix=router.prefix)
+if settings.meal_e5_internal_enabled:
+    app.include_router(e5_router, prefix=router.prefix)
 
 
 @app.exception_handler(SupabaseError)

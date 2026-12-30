@@ -25,6 +25,9 @@ meal-e5 = [
   "transformers>=4.51,<6",
 ]
 
+[tool.setuptools.packages.find]
+include = ["app", "app.*"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 pythonpath = ["."]
