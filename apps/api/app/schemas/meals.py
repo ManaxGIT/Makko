@@ -57,6 +57,9 @@ class LocalMealPreview(ApiModel):
     pantry: str = Field(default='', max_length=1000)
     style: str = Field(default='', max_length=1000)
     require_technique: str = Field(default='', max_length=120)
+    previous_recipe_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=120)]] = Field(
+        default_factory=list, max_length=30,
+    )
 
     @property
     def ingredients(self) -> str:

@@ -42,10 +42,11 @@ export function TodayMealScreen({ userId }: { userId: string }) {
   const mounted = useRef(true);
   const lock = useRef(false);
   const transferring = useRef(false);
+  const recentRecipeIds = useRef<string[]>([]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useFocusEffect(useCallback(() => { transferring.current = false; }, []));
 
-  async function generate() {
+  async function generate(refresh = false) {
     if (lock.current) return;
     const preferences = { meal: meal === 'Khác' ? customMeal.trim() : meal, people, avoid: avoid.trim(), pantry: pantry.trim(), style: mealStyle.trim() };
     if (!preferences.meal) { setError('Nhập tên bữa ăn bạn muốn nấu.'); return; }
@@ -55,12 +56,18 @@ export function TodayMealScreen({ userId }: { userId: string }) {
     }
     lock.current = true; setBusy(true); setError('');
     try {
+      const previousRecipeIds = refresh ? recentRecipeIds.current : [];
       const result = mealE5InternalEnabled
-        ? await suggestE5Meals(preferences, userId)
+        ? await suggestE5Meals(preferences, userId, previousRecipeIds)
         : await suggestMeals({ ...preferences, budget: amount }, userId);
       if (!mounted.current) return;
-      setSuggestions(result.suggestions);
       setResultNotes('notes' in result ? result.notes : []);
+      if (mealE5InternalEnabled && refresh && !result.suggestions.length) {
+        setError('Chưa tìm được món khác phù hợp. Bạn có thể sửa nhu cầu để mở rộng lựa chọn.');
+        return;
+      }
+      recentRecipeIds.current = [...previousRecipeIds, ...result.suggestions.filter(isE5).map(item => item.recipeId)].slice(-30);
+      setSuggestions(result.suggestions);
       setSelected(0);
       setSubmitted(mealE5InternalEnabled ? preferences : { ...preferences, budget: amount });
       setStage('suggestions');
@@ -159,7 +166,7 @@ export function TodayMealScreen({ userId }: { userId: string }) {
         })}
         {resultNotes.map((note, index) => <Text key={index} style={s.hint}>{note}</Text>)}
         {!!submitted?.style && <Text style={s.hint}>Phong cách: {submitted.style}</Text>}
-        <View style={s.inlineActions}><Pressable accessibilityRole="button" disabled={busy} onPress={() => void generate()} style={s.textButton}><Text style={s.link}>↻ Gợi ý khác</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setStage('preferences')} style={s.textButton}><Text style={s.link}>Sửa nhu cầu</Text></Pressable></View>
+        <View style={s.inlineActions}><Pressable accessibilityRole="button" disabled={busy} onPress={() => void generate(true)} style={s.textButton}><Text style={s.link}>↻ Gợi ý khác</Text></Pressable><Pressable accessibilityRole="button" onPress={() => setStage('preferences')} style={s.textButton}><Text style={s.link}>Sửa nhu cầu</Text></Pressable></View>
         {!mealE5InternalEnabled && <View style={s.notice}><Text style={s.small}>Giá chỉ là ước lượng tham khảo. Bạn có thể kiểm tra, thêm bớt nguyên liệu và quyết định tiền hàng trong luồng Tạo yêu cầu.</Text></View>}
       </>}
       {busy && <View style={s.loading}><ActivityIndicator color={colors.coral} /><Text style={s.small}>Đang tìm ý tưởng cho bữa ăn của bạn…</Text></View>}

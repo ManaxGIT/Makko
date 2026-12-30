@@ -68,9 +68,14 @@ def test_internal_mobile_route_checks_the_existing_bearer_session():
         path = '/api/v1/meals/e5-suggestions'
         assert phone.post(path, json={}).status_code == 401
         assert phone.post(path, json={}, headers={'Authorization': 'Bearer invalid'}).status_code == 401
-        response = phone.post(path, json={'pantry': 'mực'}, headers={'Authorization': 'Bearer tester'})
+        response = phone.post(path, json={
+            'pantry': 'mực', 'meal': 'Bữa sáng', 'style': 'Nhiều nước',
+            'previousRecipeIds': ['vifoodrec_892'],
+        }, headers={'Authorization': 'Bearer tester'})
         assert response.status_code == 200
         assert response.json()['suggestions'] == []
     assert len(service.requests) == 1
     assert service.requests[0].pantry == 'mực'
+    assert service.requests[0].meal == 'Bữa sáng'
+    assert service.requests[0].previous_recipe_ids == ['vifoodrec_892']
     assert auth.call_args.kwargs['headers']['Authorization'] == 'Bearer tester'
