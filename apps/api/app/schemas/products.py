@@ -23,6 +23,11 @@ class ProductSearchRequest(ApiModel):
         return self
 
 
+class ProductPurchaseOption(ApiModel):
+    quantity: float
+    unit: str
+
+
 class ProductSearchResult(ApiModel):
     source: str
     sku: str
@@ -31,6 +36,8 @@ class ProductSearchResult(ApiModel):
     category_names: list[str]
     unit: str | None
     selling_unit: str | None
+    quantity_per_selling_unit: float | None = None
+    quantity_unit: str | None = None
     package_size_raw: str | None
     price_vnd: float
     price_basis: str
@@ -41,11 +48,12 @@ class ProductSearchResult(ApiModel):
     quantity_status: str | None
     measure_role_status: str | None
     review_flags: list[str]
-    vector_similarity: float
+    vector_similarity: float | None
     requested_quantity: float | None
     requested_unit: str | None
     estimated_total_vnd: float | None
     price_calculation_status: str
+    purchase_option: ProductPurchaseOption | None = None
 
 
 class ProductSearchResponse(ApiModel):

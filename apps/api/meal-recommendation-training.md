@@ -13,7 +13,7 @@ Luồng xử lý gồm **chuẩn hóa yêu cầu → tìm ứng viên → chọn
 
 ## 2. Cơ sở chọn E5
 
-Đã chạy local trên 100 công thức và 60 tình huống, gồm 50 ca rút gọn xuống 1–2 nguyên liệu, 4 ca một nguyên liệu bổ sung và 6 ca giỏ trống. Bộ ca giữ 15 cặp có cùng giỏ và đổi yêu cầu Việt/Hàn. Lần so sánh dùng Qwen3-4B để chọn lại ba món từ ứng viên do E5 tìm. [Báo cáo đối chiếu trên 60 ca](meal-recommendation-e5-qwen-sparse-results.html)
+Đã chạy local trên 100 công thức và 60 tình huống, gồm 50 ca rút gọn xuống 1–2 nguyên liệu, 4 ca một nguyên liệu bổ sung và 6 ca giỏ trống. Bộ ca giữ 15 cặp có cùng giỏ và đổi yêu cầu Việt/Hàn. Lần so sánh dùng Qwen3-4B để chọn lại ba món từ ứng viên do E5 tìm. [Báo cáo đối chiếu trên 60 ca](evaluation/meal-recommendation-e5-qwen-sparse-results.html)
 
 | Chỉ số quan sát | E5 | E5 + Qwen |
 | --- | ---: | ---: |
@@ -57,7 +57,7 @@ Chuẩn hóa tên theo cụm và giữ tên tiếng Việt có dấu để hiể
 
 Tìm trong nhóm ứng viên đủ điều kiện rộng hơn hai vị trí đầu. Loại món trùng `recipe_family` hoặc tên hiển thị. So với **từng** món đầu, món thứ ba cần khác nhóm cách nấu hoặc khác rõ nhóm nguyên liệu chính. Vị chủ đạo giúp xếp thứ tự các món đã đủ khác biệt. Kết quả ghi lý do chọn món. Điều kiêng, nền ẩm thực đã chọn và cách nấu bắt buộc áp dụng cho cả ba vị trí. Nếu chỉ có hai món phù hợp hoặc chưa tìm được món đủ khác biệt, trả về hai món và báo lý do.
 
-Ví dụ, ở lần chạy có giỏ trống và yêu cầu **“món Hàn ấm bụng, có nước, ăn tối”**, hai món đầu là **canh tương đậu và đậu hũ** và **canh đậu hũ non và khoai môn**. Món thử điều mới là **bò nướng ướp kiểu Hàn**, đổi cách nấu và vị khi “có nước” được hiểu là sở thích của hai món chính. Nếu người dùng yêu cầu cả ba món đều có nước, vị trí thứ ba phải chọn món nước khác. [Kết quả E5 trên 60 ca](meal-recommendation-e5-diversity-results.html)
+Ví dụ, ở lần chạy có giỏ trống và yêu cầu **“món Hàn ấm bụng, có nước, ăn tối”**, hai món đầu là **canh tương đậu và đậu hũ** và **canh đậu hũ non và khoai môn**. Món thử điều mới là **bò nướng ướp kiểu Hàn**, đổi cách nấu và vị khi “có nước” được hiểu là sở thích của hai món chính. Nếu người dùng yêu cầu cả ba món đều có nước, vị trí thứ ba phải chọn món nước khác. [Kết quả E5 trên 60 ca](evaluation/meal-recommendation-e5-diversity-results.html)
 
 ## 6. Tạo công thức và phần cần mua
 
@@ -68,7 +68,7 @@ Ví dụ, ở lần chạy có giỏ trống và yêu cầu **“món Hàn ấm 
 
 ## 7. Kiểm thử trước khi đưa vào Makko
 
-Dùng 100 công thức làm kho thử và lấy 60 ca trong báo cáo làm bộ hồi quy ban đầu. Giữ riêng một nhóm tình huống để đánh giá sau khi chốt quy tắc. Các phiên bản cùng giỏ, như cặp Việt/Hàn, đi cùng nhóm. Chấm lại độ phù hợp trên các giỏ rút gọn vì nhãn cũ còn phản ánh mức mua thêm. Xáo thứ tự món và ẩn cách chọn khi chấm. [50 tình huống ban đầu](recipe-data/ranking-pilot-scenarios.jsonl) · [Giỏ đã rút gọn và kết quả](meal-recommendation-e5-qwen-sparse-results.html)
+Dùng 100 công thức làm kho thử và lấy 60 ca trong báo cáo làm bộ hồi quy ban đầu. Giữ riêng một nhóm tình huống để đánh giá sau khi chốt quy tắc. Các phiên bản cùng giỏ, như cặp Việt/Hàn, đi cùng nhóm. Chấm lại độ phù hợp trên các giỏ rút gọn vì nhãn cũ còn phản ánh mức mua thêm. Xáo thứ tự món và ẩn cách chọn khi chấm. [50 tình huống ban đầu](recipe-data/ranking-pilot-scenarios.jsonl) · [Giỏ đã rút gọn và kết quả](evaluation/meal-recommendation-e5-qwen-sparse-results.html)
 
 | Phần cần kiểm tra | Đo và xác minh |
 | --- | --- |

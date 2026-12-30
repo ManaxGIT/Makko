@@ -2,7 +2,7 @@ from argparse import Namespace
 
 import pytest
 
-from scripts import recommend_meals as e5
+from app.services import meal_e5 as e5
 
 
 def recipe(recipe_id, ingredient, *, cuisine='Hàn', technique='hấp', flavor='mặn', **fields):
@@ -43,6 +43,14 @@ def test_exclusion_reads_nested_components_without_blocking_a_known_mix():
     assert not e5.compatible(mixed, set(), ['tôm'], set())
     item['components'] = ['ớt', 'tỏi']
     assert e5.compatible(mixed, set(), ['tôm'], set())
+
+
+@pytest.mark.parametrize('name', ['새뱅이', '토하젓', '대하(3마리)'])
+def test_vietnamese_avoid_phrase_catches_regional_korean_shrimp_names(name):
+    candidate = recipe('korean', 'rau', source_ingredients_text=name)
+    assert not e5.compatible(candidate, set(), ['không ăn tôm'], set())
+    candidate['source_ingredients_text'] = '최대한 얇게 썬다'
+    assert e5.compatible(candidate, set(), ['không ăn tôm'], set())
 
 
 def test_novelty_requires_more_than_a_flavor_change_and_suppresses_display_duplicates():

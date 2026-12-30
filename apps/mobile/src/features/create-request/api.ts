@@ -5,22 +5,95 @@ import type { OrderAddressSnapshot } from '@/features/addresses/addressForm';
 import type { RecipeSnapshot } from '@/features/meals/api';
 import type { RequestForm } from './CreateRequestProvider';
 
-export async function suggestGoodsAmount(items: RequestForm['items'], userId: string): Promise<string> {
-  let total = 0;
+type CatalogPrice = {
+  sku: string;
+  name: string;
+  source: string;
+  sellingUnit: string | null;
+  quantityPerSellingUnit?: number | null;
+  quantityUnit?: string | null;
+  packageSizeRaw: string | null;
+  priceVnd: number;
+  priceBasis?: string;
+};
+
+export type PurchaseOption = CatalogPrice & {
+  purchaseOption: { quantity: number; unit: string };
+  keepQuote?: { quantity: string; unit: string; total: number; estimatedFromPack?: boolean };
+};
+
+export function quoteForCurrentAmount(option: PurchaseOption, item: RequestForm['items'][number]) {
+  const quote = option.keepQuote;
+  return quote && quote.quantity === item.quantity && quote.unit === item.unit ? quote : null;
+}
+
+export type GoodsSuggestion = {
+  amount: string;
+  items: {
+    requested: RequestForm['items'][number];
+    total: number;
+    product: CatalogPrice | null;
+    estimatedFromPack?: boolean;
+    purchaseOptions: PurchaseOption[];
+    failed: boolean;
+  }[];
+};
+
+export function summarizeGoodsPrices(items: GoodsSuggestion['items']): GoodsSuggestion {
+  const total = Math.round(items.reduce((sum, item) => sum + item.total, 0));
+  return {
+    amount: items.every(item => item.product) && total > 0 && total <= 9999999999 ? String(total) : '',
+    items,
+  };
+}
+
+export async function suggestGoodsAmount(
+  items: RequestForm['items'],
+  userId: string,
+  onItem?: (item: GoodsSuggestion['items'][number]) => void,
+): Promise<GoodsSuggestion> {
+  const prices: GoodsSuggestion['items'] = [];
   for (const item of items) {
-    const response = await apiPost<{ results: { estimatedTotalVnd: number | null }[] }>(
-      '/api/v1/products/search',
-      { query: item.name, quantity: item.quantity.replace(',', '.'), unit: item.unit },
-      userId,
-    );
-    const estimate = response.results.find(row =>
-      row.estimatedTotalVnd !== null && Number.isFinite(row.estimatedTotalVnd) && row.estimatedTotalVnd > 0,
-    )?.estimatedTotalVnd;
-    if (estimate == null) return '';
-    total += estimate;
+    let price: GoodsSuggestion['items'][number];
+    try {
+      const response = await apiPost<{
+        results: (CatalogPrice & {
+          estimatedTotalVnd: number | null;
+          priceCalculationStatus?: string;
+          purchaseOption?: PurchaseOption['purchaseOption'] | null;
+        })[];
+      }>(
+        '/api/v1/products/search',
+        { query: item.name, quantity: item.quantity.replace(',', '.'), unit: item.unit },
+        userId,
+      );
+      const product = response.results.find(row =>
+        row.estimatedTotalVnd !== null && Number.isFinite(row.estimatedTotalVnd) && row.estimatedTotalVnd > 0,
+      );
+      const purchaseOptions = response.results.filter((row): row is typeof row & PurchaseOption =>
+        !!row.purchaseOption && row.purchaseOption.quantity > 0 && Number.isFinite(row.purchaseOption.quantity)
+        && Number.isFinite(row.priceVnd) && row.priceVnd > 0,
+      ).map(row => ({
+        ...row,
+        keepQuote: row.estimatedTotalVnd != null && Number.isFinite(row.estimatedTotalVnd) && row.estimatedTotalVnd > 0
+          ? {
+            quantity: item.quantity, unit: item.unit, total: row.estimatedTotalVnd,
+            estimatedFromPack: row.priceCalculationStatus === 'estimated_from_pack_weight',
+          }
+          : undefined,
+      }));
+      price = {
+        requested: item, total: product?.estimatedTotalVnd ?? 0, product: product ?? null,
+        estimatedFromPack: product?.priceCalculationStatus === 'estimated_from_pack_weight',
+        purchaseOptions, failed: false,
+      };
+    } catch {
+      price = { requested: item, total: 0, product: null, purchaseOptions: [], failed: true };
+    }
+    prices.push(price);
+    onItem?.(price);
   }
-  const rounded = Math.round(total);
-  return rounded > 0 && rounded <= 9999999999 ? String(rounded) : '';
+  return summarizeGoodsPrices(prices);
 }
 
 export type CreateRequestBody = {

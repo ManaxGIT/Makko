@@ -66,6 +66,41 @@ class SupabaseRepository:
         rows = await self.select(table, params={**params, "limit": "1"})
         return rows[0] if rows else None
 
+    async def select_catalog_named_candidates(
+        self, terms: tuple[str, ...], embedding_model: str,
+    ) -> list[dict[str, Any]]:
+        # Terms come from the catalog identity dictionary, using only folded words.
+        rows = await self.select("product_catalog", params={
+            "select": "record_key,source,sku,name,brand,category_names,unit,selling_unit,package_size_raw,"
+                      "price_vnd,price_basis,price_scope,collected_at,image_url,product_url,"
+                      "quantity_status,measure_role_status,review_flags",
+            "embedding_model": f"eq.{embedding_model}",
+            "or": "(" + ",".join(
+                rule for term in terms for rule in (f"name_search.eq.{term}", f"name_search.like.{term} *")
+            ) + ")",
+            "order": "source,sku,record_key",
+            "limit": "250",
+        })
+        if not rows:
+            return []
+        quantities = []
+        for offset in range(0, len(rows), 60):
+            batch = rows[offset:offset + 60]
+            quantities.extend(await self.select("product_catalog_selling_quantities", params={
+                "record_key": "in.(" + ",".join(row["record_key"] for row in batch) + ")",
+                "status": "eq.ready",
+            }))
+        by_key = {quantity["record_key"]: quantity for quantity in quantities}
+        candidates = []
+        for row in rows:
+            quantity = by_key.get(row["record_key"])
+            if quantity and (
+                quantity["source_price_vnd"] == row["price_vnd"]
+                and quantity["source_collected_at"] == row["collected_at"]
+            ):
+                candidates.append(dict(row, selling_quantity=quantity, vector_similarity=None))
+        return candidates
+
     async def rpc_as_user(
         self,
         function: str,

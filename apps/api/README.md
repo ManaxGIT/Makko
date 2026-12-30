@@ -67,8 +67,11 @@ tables or read-only RPCs directly.
   catalog. Uses local BGE-M3 embeddings plus PostgreSQL trigram ranking and
   returns up to `limitPerSource` matches per supermarket, with each source's
   original listed price and unit context. Optional paired `quantity` and `unit`
-  fields request a per-result estimate when the source explicitly supports that
-  price basis and unit conversion.
+  fields request a per-result estimate. Estimates require
+  `PRODUCT_PRICE_SUGGESTIONS_ENABLED=true`, a verified product identity and form,
+  and explicitly supported unit conversion in the source. The setting defaults
+  to false. When enabled, an untreated ingredient request excludes processed,
+  frozen, or differently cut products unless the requested form matches.
 
 All endpoints except health and OpenAPI documentation require
 `Authorization: Bearer <access-token>`.
@@ -126,15 +129,26 @@ source-scoped `record_key`. First use downloads BGE-M3 weights into the local
 Hugging Face cache; later searches run the model locally. Reduce importer memory
 use with `--batch-size 8` if needed.
 
-Search results preserve each supermarket's original listed price, source,
-price basis, unit, price scope and collection time. Similar names are candidates,
-not proof that two listings refer to the same sellable product. The endpoint does
-not choose one price across stores. When `quantity` and `unit` are supplied, it
-calculates a result only for an exact selling-unit match or an explicitly listed
-per-kilogram/per-liter basis. Unsupported or ambiguous combinations return a null
-`estimatedTotalVnd` and explain the reason in `priceCalculationStatus`. The
-snapshot is dated 2026-11-04 and must be refreshed separately before it can
-represent newer listings.
+After applying the `product_catalog_selling_quantities` migration, export and
+apply pricing metadata from the same normalized snapshots used by the importer.
+Run these commands from `apps/api` with the Makko Supabase configuration:
+
+```sh
+python scripts/normalize_catalog_selling_units.py export \
+  --input ../../tools/makko-normalized-20261105-v1/products_normalized.jsonl \
+  --input ../../tools/makko-normalized-lotte-aeon-v1/products_normalized.jsonl \
+  --output ../../tools/makko-selling-quantities-v1
+python scripts/normalize_catalog_selling_units.py apply \
+  --input ../../tools/makko-selling-quantities-v1/selling_quantities.jsonl \
+  --expected-host YOUR_PROJECT.supabase.co
+```
+
+This step keeps existing vectors and listed prices. Its report identifies each
+listing that needs review. `listed_unit` means one listing with an explicit
+quantity but no named container. Fixed packs require whole-pack multiples, while
+explicit prices per kg or liter can be prorated. Missing, conflicting, stale, or
+unsupported quantities leave `estimatedTotalVnd` null. The search response
+includes the reason in `priceCalculationStatus` when a quantity was requested.
 
 Run tests with `pytest`.
 
@@ -366,6 +380,39 @@ Kết quả có đúng 3 gợi ý: hai lựa chọn thông thường giữ cách
 lựa chọn thứ ba là “Thử điều mới”, với mô tả điểm khác biệt. Backend kiểm tra
 số lượng và tên không trùng; mức độ mới lạ là hướng dẫn cho mô hình, không
 phải bảo đảm người dùng chưa từng ăn món đó.
+
+### Xem thử E5 qua FastAPI trên máy local
+
+Từ `apps/api`, cài bộ phụ thuộc `meal-e5` và dùng các tệp đã tạo theo
+[quy trình chỉ mục E5](meal-recommendation-training.md). Chạy preview trên loopback
+và tắt đọc header proxy để kiểm tra địa chỉ kết nối trực tiếp.
+
+```bash
+MEAL_E5_PREVIEW_ENABLED=true HF_HUB_OFFLINE=1 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --no-proxy-headers
+curl -X POST http://127.0.0.1:8001/api/v1/meals/e5-preview \
+  -H 'Content-Type: application/json' \
+  -d '{"pantry":"mực","style":"món Việt xào","people":2,"avoid":"không ăn tôm"}'
+```
+
+Preview nạp trọng số và chỉ mục một lần khi FastAPI khởi động. Có thể gửi
+`{}` khi chưa chọn gì. Kết quả có tối đa ba món, kèm `steps`, `shopping`
+và `checkAtHome`. Phần cần mua dùng lượng từ công thức, giá chưa được tính.
+Khi thiếu hoặc lệch tệp chỉ mục, preview trả 503. Cấu hình mặc định tắt preview.
+App tiếp tục dùng hợp đồng hiện tại của `POST /api/v1/meals/suggestions`.
+
+### Thử E5 trên app nội bộ
+
+Trong môi trường FastAPI nội bộ đặt `MEAL_E5_INTERNAL_ENABLED=true` và dùng chỉ
+mục E5 đã tạo. Điện thoại dùng LAN IP của máy chạy FastAPI, theo cấu hình
+`EXPO_PUBLIC_API_URL` hiện có. Bật `EXPO_PUBLIC_MEAL_E5_INTERNAL_ENABLED=true`
+trong bản Expo nội bộ rồi khởi động lại Expo. Màn Hôm nay ăn gì gọi
+`POST /api/v1/meals/e5-suggestions` với Bearer session hiện có.
+
+Sau khi chọn món, xác nhận nguyên liệu cần mua và lượng mua trước khi đưa
+vào bản nháp. Bước Giao hàng & chi phí dùng chức năng tra giá tham khảo của
+giỏ hàng. Nếu chưa có đủ giá, nhập tiền mua hàng ở bước đó. Công thức đủ
+dữ liệu theo hợp đồng hiện tại được lưu kèm khi đăng đơn. Giữ cả hai cờ tắt
+trong môi trường công khai.
 
 ### Công thức theo đơn và quy cách mua
 

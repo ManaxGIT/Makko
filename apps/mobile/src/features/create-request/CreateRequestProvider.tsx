@@ -4,7 +4,8 @@ import type { SavedAddress } from '@/features/addresses/api';
 import { addressEntry } from '@/features/addresses/listCache';
 import { useAddresses } from '@/features/addresses/useAddresses';
 import { ApiError } from '@/lib/api';
-import { buildRequestBody, createAndPublishRequest, CreateRequestBody, EditRequestBody, getEditableRequest, suggestGoodsAmount, updateRequest } from './api';
+import { buildRequestBody, createAndPublishRequest, CreateRequestBody, EditRequestBody, getEditableRequest, quoteForCurrentAmount, suggestGoodsAmount, summarizeGoodsPrices, updateRequest } from './api';
+import type { GoodsSuggestion, PurchaseOption } from './api';
 import type { MealSuggestion, RecipeSnapshot } from '@/features/meals/api';
 import type { OrderActionResult } from '@/features/orders/api';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -22,11 +23,15 @@ type FormContext = {
   editError: string;
   reloadEdit: () => void;
   patch: (value: Partial<RequestForm>) => void;
-  loadGoodsSuggestion: () => void;
-  goodsSuggestion: string;
+  loadGoodsSuggestion: (retry?: boolean) => void;
+  applyPurchaseOption: (requested: RequestItem, option: PurchaseOption, unitLabel: string, keepAmount?: boolean) => void;
+  goodsSuggestion: GoodsSuggestion | null;
+  goodsAmount: string;
   suggestingGoods: boolean;
+  goodsSuggestionStatus: 'idle' | 'missing' | 'error';
   reset: () => void;
-  startFromMeal: (meal: MealSuggestion) => void;
+  startFromMeal: (meal: Pick<MealSuggestion, 'title' | 'ingredients'>
+    & { recipe: RecipeSnapshot | null }) => void;
   addressLoading: boolean;
   addressError: string;
   reloadAddress: () => void;
@@ -52,11 +57,13 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
   const editVersion = useRef('');
   const originalItemIds = useRef(new Set<string>());
   const [form, setForm] = useState(initialForm);
-  const budgetEdited = useRef(false);
   const suggestionVersion = useRef(0);
+  const lookupInProgress = useRef(false);
   const attemptedItems = useRef<RequestItem[] | undefined>(undefined);
-  const [goodsSuggestion, setGoodsSuggestion] = useState('');
+  const [goodsSuggestion, setGoodsSuggestion] = useState<GoodsSuggestion | null>(null);
+  const goodsAmount = form.budget || goodsSuggestion?.amount || '';
   const [suggestingGoods, setSuggestingGoods] = useState(false);
+  const [goodsSuggestionStatus, setGoodsSuggestionStatus] = useState<FormContext['goodsSuggestionStatus']>('idle');
   const addresses = useAddresses();
   const preferred = addresses.data?.find(a => a.isDefault) ?? addresses.data?.[0] ?? null;
   const addressLoading = addresses.data === undefined && addresses.fetching;
@@ -74,27 +81,78 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
     return () => { alive.current = false; };
   }, []);
 
-  const loadGoodsSuggestion = useCallback(() => {
-    if (!userId || editId || form.budget || !form.items.length || budgetEdited.current
-      || attemptedItems.current === form.items || pendingSubmission.current) return;
-    const version = ++suggestionVersion.current;
-    attemptedItems.current = form.items;
-    setSuggestingGoods(true);
-    void suggestGoodsAmount(form.items, userId).catch(() => '').then(amount => {
-      if (!alive.current || version !== suggestionVersion.current) return;
-      setSuggestingGoods(false);
-      if (!amount || budgetEdited.current || pendingSubmission.current) return;
-      setGoodsSuggestion(amount);
-      setForm(current => current.items === form.items && !current.budget
-        ? { ...current, budget: amount } : current);
+  const loadGoodsSuggestion = useCallback((retry = false) => {
+    if (!userId || editId || !form.items.length
+      || lookupInProgress.current
+      || (!retry && attemptedItems.current === form.items) || pendingSubmission.current) return;
+    const savedPrices = new Map(
+      retry ? goodsSuggestion?.items.filter(row => row.product).map(row => [row.requested, row] as const) : [],
+    );
+    const pendingItems = form.items.filter(item => !savedPrices.has(item));
+    if (!pendingItems.length) return;
+    const prices = new Map(
+      retry ? goodsSuggestion?.items.map(row => [row.requested, row] as const) : [],
+    );
+    const orderedPrices = () => form.items.flatMap(item => {
+      const price = prices.get(item);
+      return price ? [price] : [];
     });
-  }, [editId, form.budget, form.items, userId]);
+    const version = ++suggestionVersion.current;
+    lookupInProgress.current = true;
+    attemptedItems.current = form.items;
+    setGoodsSuggestionStatus('idle');
+    setSuggestingGoods(true);
+    void suggestGoodsAmount(pendingItems, userId, price => {
+      if (!alive.current || version !== suggestionVersion.current) return;
+      prices.set(price.requested, price);
+      setGoodsSuggestion({ amount: '', items: orderedPrices() });
+    }).then(suggestion => {
+      if (!alive.current || version !== suggestionVersion.current) return;
+      lookupInProgress.current = false;
+      for (const price of suggestion.items) prices.set(price.requested, price);
+      const merged = summarizeGoodsPrices(orderedPrices());
+      setSuggestingGoods(false);
+      setGoodsSuggestion(merged);
+      if (merged.items.some(item => item.failed)) setGoodsSuggestionStatus('error');
+      else if (!merged.amount) setGoodsSuggestionStatus('missing');
+    }).catch(() => {
+      if (!alive.current || version !== suggestionVersion.current) return;
+      lookupInProgress.current = false;
+      setSuggestingGoods(false);
+      setGoodsSuggestionStatus('error');
+    });
+  }, [editId, form.items, goodsSuggestion, userId]);
 
   function invalidateGoodsSuggestion() {
     suggestionVersion.current++;
+    lookupInProgress.current = false;
     attemptedItems.current = undefined;
     setSuggestingGoods(false);
-    setGoodsSuggestion('');
+    setGoodsSuggestionStatus('idle');
+    setGoodsSuggestion(null);
+  }
+
+  function applyPurchaseOption(requested: RequestItem, option: PurchaseOption, unitLabel: string, keepAmount = false) {
+    if (pendingSubmission.current || suggestingGoods || !goodsSuggestion || attemptedItems.current !== form.items) return;
+    const price = goodsSuggestion.items.find(row => row.requested === requested);
+    if (!price?.purchaseOptions.includes(option) || !form.items.includes(requested)) return;
+
+    const quote = keepAmount ? quoteForCurrentAmount(option, requested) : null;
+    if (keepAmount && !quote) return;
+    const updated = keepAmount ? requested : { ...requested, quantity: String(option.purchaseOption.quantity), unit: unitLabel };
+    const items = keepAmount ? form.items : form.items.map(row => row === requested ? updated : row);
+    const suggestion = summarizeGoodsPrices(goodsSuggestion.items.map(row => row === price ? {
+      ...row,
+      requested: updated,
+      product: option,
+      total: quote?.total ?? option.priceVnd,
+      estimatedFromPack: quote?.estimatedFromPack ?? false,
+      purchaseOptions: keepAmount ? row.purchaseOptions : row.purchaseOptions.filter(candidate => candidate !== option),
+    } : row));
+    attemptedItems.current = items;
+    if (!keepAmount) setForm(current => ({ ...current, items }));
+    setGoodsSuggestion(suggestion);
+    setGoodsSuggestionStatus(suggestion.items.some(row => row.failed) ? 'error' : suggestion.amount ? 'idle' : 'missing');
   }
 
   useEffect(() => { if (userId) void addresses.refresh(); }, [userId, addresses.refresh]);
@@ -157,7 +215,7 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
     if (!pendingSubmission.current) {
       // Non-secret per-submission identifier; the server scopes it to the authenticated owner.
       const key = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
-      const body = buildRequestBody(form, key, new Date(), !!editId);
+      const body = buildRequestBody({ ...form, budget: goodsAmount }, key, new Date(), !!editId);
       pendingSubmission.current = editId ? { ...body, expectedUpdatedAt: editVersion.current,
         items: body.items.map((item, i) => ({ ...item, ...(originalItemIds.current.has(form.items[i].id) ? { id: form.items[i].id } : {}) })),
       } : body;
@@ -188,21 +246,15 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
   };
   return <Context.Provider value={{
     form: currentForm, editId, editLoading, editError, reloadEdit: () => setEditAttempt(n => n + 1),
-    goodsSuggestion, suggestingGoods, loadGoodsSuggestion,
+    goodsSuggestion, goodsAmount, suggestingGoods, goodsSuggestionStatus, loadGoodsSuggestion, applyPurchaseOption,
     patch: value => {
       if (pendingSubmission.current) return;
-      if (value.budget !== undefined) budgetEdited.current = true;
-      if (value.items !== undefined || value.budget !== undefined) invalidateGoodsSuggestion();
-      setForm(current => ({
-        ...current,
-        ...(value.items !== undefined && goodsSuggestion && current.budget === goodsSuggestion ? { budget: '' } : {}),
-        ...value,
-      }));
+      if (value.items !== undefined) invalidateGoodsSuggestion();
+      setForm(current => ({ ...current, ...value }));
     },
     reset: () => {
       if (publishLock.current) return;
       pendingSubmission.current = null;
-      budgetEdited.current = false;
       invalidateGoodsSuggestion();
       setPublishedRequest(null); setRequestLocked(false); setSelectionError('');
       initializedAddress.current = addresses.data !== undefined;
@@ -212,11 +264,11 @@ function AccountRequestProvider({ children, userId, editId }: PropsWithChildren<
       if (!alive.current || !userId) throw new Error('Tài khoản đã thay đổi. Vui lòng thử lại.');
       if (editId || addresses.mutating || publishLock.current || (pendingSubmission.current && !publishedRequest)) throw new Error('Vui lòng xử lý yêu cầu đang đăng trước khi chọn bữa mới.');
       pendingSubmission.current = null;
-      budgetEdited.current = false;
       invalidateGoodsSuggestion();
       setPublishedRequest(null); setRequestLocked(false);
       setForm(current => ({ ...current,
-        title: meal.title, recipe: meal.recipe, budget: String(meal.suggestedGoodsAmount),
+        title: meal.title, recipe: meal.recipe,
+        budget: '',
         items: meal.ingredients.map((i, index) => ({ id: `meal-${Date.now()}-${index}`, name: i.name, quantity: String(i.quantity), unit: i.unit, note: i.note ?? '', allowSubstitution: false })),
       }));
     },

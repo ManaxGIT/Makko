@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Makko · Đổi quy cách mua</title>
+  <style>
+    @font-face { font-family: Be Vietnam Pro; src: url('assets/weekly-food/body.ttf'); }
+    @font-face { font-family: Be Vietnam Pro; src: url('assets/weekly-food/body-bold.ttf'); font-weight: 700; }
+    @font-face { font-family: Lora; src: url('assets/weekly-food/display.ttf'); font-weight: 700; }
+    :root { --paper: #FBF8F0; --surface: #FFFFFF; --forest: #213A2F; --orange: #F4A261; --border: #E9E3D7; --muted: #666E67; --chip: #F5F3ED; --green: #4F805A; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--chip); color: var(--forest); font: 14px/20px 'Be Vietnam Pro', sans-serif; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    p, h1, h2, h3 { margin: 0; }
+    .board { width: min(100%, 430px); margin: auto; padding: 16px 14px; }
+    .phone { position: relative; overflow: hidden; min-height: 740px; height: min(844px, calc(100svh - 105px)); border: 1px solid var(--border); border-radius: 26px; background: var(--paper); }
+    .header { display: flex; justify-content: space-between; padding: 27px 20px 18px; border-bottom: 1px solid var(--border); }
+    .content { padding: 24px 20px; }
+    h1, h2 { font: 700 24px/32px Lora, serif; }
+    .small { font-size: 12px; line-height: 17px; color: var(--muted); }
+    .card { margin-top: 18px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+    .card h3 { padding-bottom: 12px; border-bottom: 1px solid var(--border); font-size: 14px; }
+    .item { display: flex; justify-content: space-between; gap: 10px; margin: 12px 0 4px; }
+    .listing { background: var(--chip); border-radius: 10px; padding: 10px; margin-top: 12px; font-size: 12px; }
+    .link { padding: 0; min-height: 44px; border: 0; background: none; color: var(--green); font-size: 12px; }
+    .overlay { position: absolute; inset: 0; background: #213A2F66; display: flex; align-items: end; }
+    .sheet { width: 100%; max-height: 100%; overflow: auto; padding: 10px 20px 24px; background: var(--paper); border-radius: 24px 24px 0 0; box-shadow: 0 -10px 40px #213A2F22; }
+    .handle { width: 36px; height: 4px; border-radius: 4px; background: var(--border); margin: 0 auto 12px; }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .close { flex: 0 0 44px; height: 44px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 25px; }
+    .context { margin-top: 10px; }
+    fieldset { padding: 0; border: 0; margin: 16px 0 0; display: grid; gap: 8px; }
+    legend { padding: 0 0 8px; font-size: 12px; font-weight: 700; }
+    .choice { min-height: 64px; display: grid; grid-template-columns: 18px 1fr auto; align-items: start; gap: 9px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+    .choice:has(input:checked) { background: var(--chip); border-color: var(--forest); }
+    .choice:has(input:disabled) { background: var(--chip); cursor: default; }
+    .choice input { margin: 3px 0 0; accent-color: var(--forest); width: 16px; height: 16px; }
+    .choice .small { display: block; margin-top: 3px; }
+    .choice strong { font-size: 12px; }
+    .choice-price { white-space: nowrap; }
+    .primary { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--orange); font-weight: 700; margin-top: 16px; }
+    .primary:disabled { background: var(--border); color: var(--muted); cursor: default; }
+    .controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .controls button { min-height: 40px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 12px; }
+    .controls button[aria-pressed=true] { border-color: var(--forest); }
+    @media (max-width: 430px) {
+      .board { padding: 0; }
+      .phone { border: 0; border-radius: 0; height: max(650px, calc(100svh - 52px)); min-height: 0; }
+      .controls { padding: 0 12px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <article class="phone">
+      <div id="request">
+        <header class="header"><strong>Đăng yêu cầu</strong><span class="small">Bước 2 / 3</span></header>
+        <div class="content">
+          <h1>Giao hàng &amp; chi phí</h1>
+          <section class="card">
+            <h3>Giá Makko gợi ý</h3>
+            <div class="item"><strong id="current-item">Sườn heo · 600 g</strong><strong id="current-price">200.000 đ</strong></div>
+            <p class="small" id="current-source" role="status">Giá tham khảo hiện tại</p>
+            <div class="listing">
+              <p id="listing-summary">Sườn heo · Cửa hàng khác · 150.000 đ / gói 500 g</p>
+              <button class="link" id="open" type="button">Chọn quy cách</button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="overlay" id="overlay">
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="title">
+          <div class="handle" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <h2 id="title">Đổi quy cách mua</h2>
+            <button class="close" id="close" type="button" aria-label="Đóng">×</button>
+          </div>
+          <div class="context">
+            <p><strong id="current-amount">Sườn heo · Đang đặt 600 g</strong></p>
+            <p class="small" id="new-format">Cửa hàng khác · 150.000 đ / gói 500 g</p>
+          </div>
+          <fieldset>
+            <legend>Bạn muốn mua bao nhiêu?</legend>
+            <label class="choice">
+              <input type="radio" name="format" value="keep" id="keep" disabled>
+              <span><strong id="keep-title">Giữ 600 g</strong><span class="small" id="keep-detail">Cửa hàng bán nguyên gói 500 g. Chưa có giá cho đúng 600 g.</span></span>
+              <strong class="choice-price" id="keep-price"></strong>
+            </label>
+            <label class="choice">
+              <input type="radio" name="format" value="change" id="change">
+              <span><strong id="change-title">Đổi sang 1 gói</strong><span class="small" id="change-detail">Đơn sẽ ghi 1 gói 500 g.</span></span>
+              <strong class="choice-price">150.000 đ</strong>
+            </label>
+          </fieldset>
+          <button class="primary" id="apply" type="button" disabled>Xác nhận</button>
+        </section>
+      </div>
+    </article>
+    <div class="controls" aria-label="Tình huống minh họa">
+      <button type="button" id="fixed" aria-pressed="true">Gói cố định</button>
+      <button type="button" id="loose" aria-pressed="false">Bán theo cân</button>
+      <button type="button" id="reset">Đặt lại</button>
+    </div>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const overlay = byId('overlay');
+    const keep = byId('keep');
+    const change = byId('change');
+    const apply = byId('apply');
+    let fixed = true;
+    let current = { amount: '600 g', price: '200.000 đ', source: 'Giá tham khảo hiện tại' };
+
+    function renderRequest() {
+      byId('current-item').textContent = 'Sườn heo · ' + current.amount;
+      byId('current-price').textContent = current.price;
+      byId('current-source').textContent = current.source;
+      byId('listing-summary').textContent = fixed
+        ? 'Sườn heo · Cửa hàng khác · 150.000 đ / gói 500 g'
+        : 'Sườn heo · Cửa hàng khác · 300.000 đ/kg';
+    }
+
+    function openSheet(focus = true) {
+      const amount = current.amount;
+      const canKeep = !fixed && amount === '600 g';
+      byId('current-amount').textContent = 'Sườn heo · Đang đặt ' + amount;
+      byId('new-format').textContent = fixed ? 'Cửa hàng khác · 150.000 đ / gói 500 g' : 'Cửa hàng khác · 300.000 đ/kg';
+      byId('keep-title').textContent = 'Giữ ' + amount;
+      byId('keep-detail').textContent = canKeep ? 'Dùng giá theo cân của cửa hàng mới.'
+        : fixed ? 'Cửa hàng bán nguyên gói 500 g. Chưa có giá cho đúng lượng đang đặt.'
+        : 'Chọn lượng mua theo cân để áp dụng giá của cửa hàng này.';
+      byId('keep-price').textContent = canKeep ? '180.000 đ' : '';
+      keep.disabled = !canKeep;
+      byId('change-title').textContent = fixed ? 'Đổi sang 1 gói' : 'Đổi sang 500 g';
+      byId('change-detail').textContent = fixed ? 'Đơn sẽ ghi 1 gói 500 g.' : 'Đơn sẽ ghi 500 g thay cho lượng đang đặt.';
+      keep.checked = false;
+      change.checked = false;
+      apply.disabled = true;
+      overlay.hidden = false;
+      byId('request').inert = true;
+      if (focus) byId('close').focus();
+    }
+
+    function closeSheet() {
+      overlay.hidden = true;
+      byId('request').inert = false;
+      byId('open').focus();
+    }
+
+    function selectExample(isFixed) {
+      fixed = isFixed;
+      current = { amount: '600 g', price: '200.000 đ', source: 'Giá tham khảo hiện tại' };
+      byId('fixed').setAttribute('aria-pressed', String(fixed));
+      byId('loose').setAttribute('aria-pressed', String(!fixed));
+      renderRequest();
+      openSheet();
+    }
+
+    byId('open').onclick = () => openSheet();
+    byId('close').onclick = closeSheet;
+    overlay.onclick = event => { if (event.target === overlay) closeSheet(); };
+    overlay.onkeydown = event => {
+      if (event.key === 'Escape') closeSheet();
+      if (event.key !== 'Tab') return;
+      const controls = [...overlay.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    keep.onchange = change.onchange = () => { apply.disabled = false; };
+    apply.onclick = () => {
+      if (keep.checked && !keep.disabled) current = { ...current, price: '180.000 đ', source: 'Cửa hàng khác · 300.000 đ/kg' };
+      else if (change.checked) current = { amount: fixed ? '1 gói (500 g)' : '500 g', price: '150.000 đ', source: fixed ? 'Cửa hàng khác · Gói 500 g' : 'Cửa hàng khác · 300.000 đ/kg' };
+      else return;
+      renderRequest();
+      closeSheet();
+    };
+    byId('fixed').onclick = () => selectExample(true);
+    byId('loose').onclick = () => selectExample(false);
+    byId('reset').onclick = () => selectExample(fixed);
+    if (new URLSearchParams(location.search).get('sale') === 'weight') selectExample(false);
+    else openSheet(false);
+  </script>
+</body>
+</html>
